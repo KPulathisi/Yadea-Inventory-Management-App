@@ -62,6 +62,8 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
   const [priceTouched, setPriceTouched] = useState(Boolean(product));
   const [pending, startTransition] = useTransition();
   const isEdit = Boolean(product);
+  // New products: book the opening stock as a purchase so it appears under Purchases and in reports.
+  const [recordPurchase, setRecordPurchase] = useState(true);
 
   // Photo: a newly picked (already compressed) file, or a request to remove the saved one.
   const fileInput = useRef<HTMLInputElement>(null);
@@ -112,6 +114,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
       setCostTouched(Boolean(product));
       setPriceTouched(Boolean(product));
       setPhotoRemoved(false);
+      setRecordPurchase(true);
     }
     clearPhoto();
     setOpen(next);
@@ -126,7 +129,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
         cost_price: form.cost_price || "0",
         selling_price: form.selling_price || "0",
         list_price: form.list_price || "0",
-      });
+      }, { recordPurchase: !isEdit && recordPurchase });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -144,8 +147,9 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
         if (!rm.ok) photoError = rm.error;
       }
 
+      if (res.warning) toast.warning(res.warning);
       if (photoError) toast.warning(`Product saved, but the photo was not: ${photoError}`);
-      else toast.success(isEdit ? "Product updated" : "Product added");
+      else if (!res.warning) toast.success(isEdit ? "Product updated" : "Product added");
       onOpenChange(false);
       router.refresh();
     });
@@ -319,7 +323,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
             <Field
               label={isEdit ? "Quantity in stock" : "Opening stock"}
               htmlFor="quantity"
-              hint={isEdit ? "Change only to correct a stock count" : "Use Purchases for new stock later"}
+              hint={isEdit ? "Change only to correct a stock count. Use Stock in for new stock." : "Units you have now"}
             >
               <Input
                 id="quantity"
@@ -344,6 +348,25 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
                 className="h-10"
               />
             </Field>
+
+            {!isEdit && Number(form.quantity) > 0 && (
+              <label className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  checked={recordPurchase}
+                  onChange={(e) => setRecordPurchase(e.target.checked)}
+                />
+                <span>
+                  Record this stock as a purchase today
+                  <span className="block text-xs text-muted-foreground">
+                    {recordPurchase
+                      ? `Shows under Purchases and in reports as ${money((Number(form.quantity) || 0) * (Number(form.cost_price) || 0))} spent.`
+                      : "Untick only for stock you already had before using this app."}
+                  </span>
+                </span>
+              </label>
+            )}
 
             {isEdit && (
               <label className="flex items-center gap-2 text-sm sm:col-span-2">

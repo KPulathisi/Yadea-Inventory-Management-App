@@ -28,6 +28,7 @@ function revalidate() {
   revalidatePath("/purchases");
   revalidatePath("/products");
   revalidatePath("/reports");
+  revalidatePath("/finance");
   revalidatePath("/");
 }
 

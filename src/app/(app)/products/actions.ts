@@ -27,22 +27,71 @@ export type ProductInput = z.input<typeof productSchema>;
 
 function revalidate() {
   revalidatePath("/products");
+  revalidatePath("/purchases");
+  revalidatePath("/reports");
+  revalidatePath("/finance");
   revalidatePath("/");
 }
 
-export async function saveProduct(id: string | null, input: ProductInput): Promise<ActionResult> {
+/**
+ * Purchase line that reproduces the product's buying cost. create_purchase prices a
+ * line as MRP − discount, so a hand-typed cost is turned back into a discount.
+ */
+function openingStockLine(p: z.output<typeof productSchema>) {
+  if (p.list_price > 0) {
+    const pct = Math.round((1 - p.cost_price / p.list_price) * 10000) / 100;
+    return { list_price: p.list_price, discount_pct: Math.min(100, Math.max(0, pct)) };
+  }
+  // No MRP entered: book the stock at its buying cost.
+  return { list_price: p.cost_price, discount_pct: 0 };
+}
+
+export async function saveProduct(
+  id: string | null,
+  input: ProductInput,
+  options: { recordPurchase?: boolean } = {},
+): Promise<ActionResult> {
   const supabase = await getAuthedClient();
   if (!supabase) return { ok: false, error: "Please sign in again" };
 
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const query = id
-    ? supabase.from("products").update(parsed.data).eq("id", id).select("id").single()
-    : supabase.from("products").insert(parsed.data).select("id").single();
+  if (id) {
+    const { error } = await supabase.from("products").update(parsed.data).eq("id", id).select("id").single();
+    if (error) return { ok: false, error: friendlyError(error.message) };
+    revalidate();
+    return { ok: true, id };
+  }
 
-  const { data, error } = await query;
+  // New product with opening stock: create it empty, then add the stock as a
+  // purchase so it shows under Purchases and in reports, not only in the stock count.
+  const openingQty = parsed.data.quantity;
+  const viaPurchase = Boolean(options.recordPurchase) && openingQty > 0;
+
+  const { data, error } = await supabase
+    .from("products")
+    .insert(viaPurchase ? { ...parsed.data, quantity: 0 } : parsed.data)
+    .select("id")
+    .single();
   if (error) return { ok: false, error: friendlyError(error.message) };
+
+  if (viaPurchase) {
+    const { error: purchaseError } = await supabase.rpc("create_purchase", {
+      p_purchase: { note: "Opening stock (added with the product)" },
+      p_items: [{ product_id: data.id, quantity: openingQty, ...openingStockLine(parsed.data) }],
+    });
+    if (purchaseError) {
+      // Keep the stock count right even if the purchase record could not be made.
+      await supabase.from("products").update({ quantity: openingQty }).eq("id", data.id);
+      revalidate();
+      return {
+        ok: true,
+        id: data.id,
+        warning: `Stock was added, but no purchase was recorded: ${friendlyError(purchaseError.message)}`,
+      };
+    }
+  }
 
   revalidate();
   return { ok: true, id: data.id };
