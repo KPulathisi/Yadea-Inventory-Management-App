@@ -17,7 +17,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#123d95", // logo blue (matches the app icons)
+  themeColor: "#f1642e", // brand orange (logo ring)
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

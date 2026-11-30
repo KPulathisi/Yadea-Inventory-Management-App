@@ -6,10 +6,10 @@ import type { Sale, Transaction } from "./types";
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Categorical colors (validated light palette, fixed order: blue, orange, aqua,
- * yellow, magenta, green). Colors follow the entity, never its rank.
+ * Categorical colors (validated light palette; orange first to match the brand,
+ * then blue, aqua, yellow, magenta, green). Colors follow the entity, never its rank.
  */
-export const SERIES_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"] as const;
+export const SERIES_COLORS = ["#f47230", "#257de0", "#00b894", "#f2a600", "#ee7fac", "#008a17"] as const;
 export const OTHER_COLOR = "#9ca3af";
 
 export const CATEGORY_COLORS: Record<string, string> = {
