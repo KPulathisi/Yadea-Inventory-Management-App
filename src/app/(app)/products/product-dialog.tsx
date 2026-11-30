@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus } from "lucide-react";
+import { Camera, ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,10 +15,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, NativeSelect } from "@/components/app/ui-bits";
-import { CATEGORIES, DEFAULT_DISCOUNT_PCT } from "@/lib/constants";
+import { CATEGORIES, DEFAULT_DISCOUNT_PCT, productImageUrl } from "@/lib/constants";
 import { discountedCost, money } from "@/lib/format";
+import { compressImage } from "@/lib/image";
 import type { Product } from "@/lib/types";
-import { saveProduct } from "./actions";
+import { removeProductImage, saveProduct, uploadProductImage } from "./actions";
 
 type FormState = {
   name: string;
@@ -62,6 +63,36 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
   const [pending, startTransition] = useTransition();
   const isEdit = Boolean(product);
 
+  // Photo: a newly picked (already compressed) file, or a request to remove the saved one.
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
+  const [photoRemoved, setPhotoRemoved] = useState(false);
+  const [compressing, setCompressing] = useState(false);
+  const savedPhoto = photoRemoved ? null : productImageUrl(product?.image_path);
+  const previewSrc = photo?.preview ?? savedPhoto;
+
+  function clearPhoto() {
+    if (photo) URL.revokeObjectURL(photo.preview);
+    setPhoto(null);
+  }
+
+  async function onPickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow picking the same file again
+    if (!file) return;
+    setCompressing(true);
+    try {
+      const blob = await compressImage(file);
+      clearPhoto();
+      setPhoto({ blob, preview: URL.createObjectURL(blob) });
+      setPhotoRemoved(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not use this photo");
+    } finally {
+      setCompressing(false);
+    }
+  }
+
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => {
       const next = { ...prev, [key]: value };
@@ -80,7 +111,9 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
       setForm(initialState(product));
       setCostTouched(Boolean(product));
       setPriceTouched(Boolean(product));
+      setPhotoRemoved(false);
     }
+    clearPhoto();
     setOpen(next);
   }
 
@@ -94,13 +127,27 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
         selling_price: form.selling_price || "0",
         list_price: form.list_price || "0",
       });
-      if (res.ok) {
-        toast.success(isEdit ? "Product updated" : "Product added");
-        setOpen(false);
-        router.refresh();
-      } else {
+      if (!res.ok) {
         toast.error(res.error);
+        return;
       }
+
+      const productId = res.id ?? product?.id;
+      let photoError: string | null = null;
+      if (productId && photo) {
+        const fd = new FormData();
+        fd.append("file", new File([photo.blob], "photo.jpg", { type: "image/jpeg" }));
+        const up = await uploadProductImage(productId, fd);
+        if (!up.ok) photoError = up.error;
+      } else if (productId && photoRemoved && product?.image_path) {
+        const rm = await removeProductImage(productId);
+        if (!rm.ok) photoError = rm.error;
+      }
+
+      if (photoError) toast.warning(`Product saved, but the photo was not: ${photoError}`);
+      else toast.success(isEdit ? "Product updated" : "Product added");
+      onOpenChange(false);
+      router.refresh();
     });
   }
 
@@ -128,6 +175,50 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
           </DialogHeader>
 
           <form id="product-form" onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+            <div className="flex items-center gap-4 sm:col-span-2">
+              <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted text-muted-foreground">
+                {previewSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={previewSrc} alt="Product photo" className="size-full object-cover" />
+                ) : (
+                  <Camera className="size-8" aria-hidden />
+                )}
+              </div>
+              <div className="grid gap-2">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={onPickPhoto}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10"
+                  disabled={compressing || pending}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <ImagePlus /> {compressing ? "Processing…" : previewSrc ? "Change photo" : "Add photo"}
+                </Button>
+                {previewSrc && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-9 text-muted-foreground"
+                    disabled={compressing || pending}
+                    onClick={() => {
+                      clearPhoto();
+                      setPhotoRemoved(true);
+                    }}
+                  >
+                    <Trash2 /> Remove photo
+                  </Button>
+                )}
+                <p className="text-xs text-muted-foreground">Optional. Resized automatically before upload.</p>
+              </div>
+            </div>
+
             <Field label="Name *" htmlFor="name" className="sm:col-span-2">
               <Input
                 id="name"
@@ -268,10 +359,10 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
           </form>
 
           <DialogFooter>
-            <Button variant="outline" className="h-10" onClick={() => setOpen(false)} disabled={pending}>
+            <Button variant="outline" className="h-10" onClick={() => onOpenChange(false)} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" form="product-form" className="h-10" disabled={pending}>
+            <Button type="submit" form="product-form" className="h-10" disabled={pending || compressing}>
               {pending ? "Saving…" : "Save product"}
             </Button>
           </DialogFooter>

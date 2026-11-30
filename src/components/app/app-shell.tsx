@@ -3,19 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Bike, LogOut, Menu } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { logout } from "@/app/login/actions";
+import { LogoMark } from "./logo";
 import { NAV_ITEMS, isActive } from "./nav-items";
 
 function Brand({ name }: { name: string }) {
   return (
     <Link href="/" className="flex min-w-0 items-center gap-2 font-semibold">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-        <Bike className="size-4" />
-      </span>
+      <LogoMark />
       <span className="truncate">{name}</span>
     </Link>
   );

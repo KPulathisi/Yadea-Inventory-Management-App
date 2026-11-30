@@ -7,6 +7,7 @@ import { categoryLabel } from "@/lib/constants";
 import { money } from "@/lib/format";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ProductThumb } from "./product-thumb";
 
 export function ProductPicker({
   products,
@@ -72,7 +73,8 @@ export function ProductPicker({
                     disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
-                  <span className="min-w-0">
+                  <ProductThumb product={p} />
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{p.name}</span>
                     <span className="block text-xs text-muted-foreground">
                       {categoryLabel(p.category)}

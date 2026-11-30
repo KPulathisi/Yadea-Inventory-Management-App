@@ -14,6 +14,8 @@ export type Product = {
   quantity: number;
   reorder_level: number;
   is_active: boolean;
+  /** Storage key in the private product-images bucket, e.g. "<product id>/<uuid>.jpg" */
+  image_path: string | null;
   created_at: string;
 };
 

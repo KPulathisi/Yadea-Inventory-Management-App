@@ -128,3 +128,28 @@ export async function getReportData(
   ]);
   return { from, to, sales, purchases, transactions, summary: summarize(sales, transactions, purchases) };
 }
+
+/** Lightweight rows (no line items) for the dashboard's 12-month trend chart. */
+export async function getTrendRows(supabase: SupabaseClient, from: string, to: string) {
+  const [sales, transactions] = await Promise.all([
+    fetchAll<{ sale_date: string; total: number; total_cost: number }>((a, b) =>
+      supabase
+        .from("sales")
+        .select("sale_date, total, total_cost")
+        .gte("sale_date", from)
+        .lte("sale_date", to)
+        .order("sale_date")
+        .range(a, b),
+    ),
+    fetchAll<{ txn_date: string; type: "income" | "expense"; amount: number }>((a, b) =>
+      supabase
+        .from("transactions")
+        .select("txn_date, type, amount")
+        .gte("txn_date", from)
+        .lte("txn_date", to)
+        .order("txn_date")
+        .range(a, b),
+    ),
+  ]);
+  return { sales, transactions };
+}

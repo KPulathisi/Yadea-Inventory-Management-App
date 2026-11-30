@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table";
 import { EmptyState, NativeSelect } from "@/components/app/ui-bits";
 import { ConfirmDelete } from "@/components/app/confirm-delete";
+import { ProductPhotoButton } from "@/components/app/product-thumb";
 import { CATEGORIES, categoryLabel } from "@/lib/constants";
 import { money } from "@/lib/format";
 import type { Product } from "@/lib/types";
@@ -102,7 +103,8 @@ export function ProductsTable({
             {filtered.map((p) => (
               <li key={p.id} className="rounded-xl border bg-card p-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <ProductPhotoButton product={p} className="size-14" />
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {categoryLabel(p.category)}
@@ -152,10 +154,15 @@ export function ProductsTable({
                 {filtered.map((p) => (
                   <TableRow key={p.id} className={cn(!p.is_active && "opacity-60")}>
                     <TableCell>
-                      <p className="font-medium">{p.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {[p.sku, p.model, p.color].filter(Boolean).join(" · ") || "-"}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <ProductPhotoButton product={p} />
+                        <div className="min-w-0">
+                          <p className="font-medium">{p.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {[p.sku, p.model, p.color].filter(Boolean).join(" · ") || "-"}
+                          </p>
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell>{categoryLabel(p.category)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(p.list_price)}</TableCell>

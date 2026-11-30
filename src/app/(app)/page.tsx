@@ -3,8 +3,17 @@ import { AlertTriangle, Plus, ShoppingCart, Truck, Wallet } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, SectionCard, StatCard } from "@/components/app/ui-bits";
+import { ProductThumb } from "@/components/app/product-thumb";
 import { requireUser } from "@/lib/auth";
-import { getProducts, getReportData } from "@/lib/data";
+import { getProducts, getReportData, getTrendRows } from "@/lib/data";
+import {
+  dailySales,
+  expensesByCategory,
+  lastMonths,
+  monthlyTrend,
+  salesByCategory,
+} from "@/lib/chart-model";
+import { DailySalesChart, MonthlyTrendChart, SharePieChart } from "@/components/app/dashboard-charts";
 import { formatDate, formatMonth, money, monthRange, thisMonthISO, todayISO } from "@/lib/format";
 import { categoryLabel } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -14,10 +23,12 @@ export default async function DashboardPage() {
   const today = todayISO();
   const month = thisMonthISO();
   const { from, to } = monthRange(month);
+  const trendMonths = lastMonths(month, 12);
 
-  const [monthData, products] = await Promise.all([
+  const [monthData, products, trendRows] = await Promise.all([
     getReportData(supabase, from, to),
     getProducts(supabase),
+    getTrendRows(supabase, `${trendMonths[0]}-01`, to),
   ]);
 
   const todaySales = monthData.sales.filter((s) => s.sale_date === today);
@@ -35,6 +46,7 @@ export default async function DashboardPage() {
     .filter((p) => p.category === "bike")
     .reduce((n, p) => n + p.quantity, 0);
   const s = monthData.summary;
+  const monthName = formatMonth(month);
 
   return (
     <>
@@ -80,6 +92,23 @@ export default async function DashboardPage() {
         />
       </div>
 
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <DailySalesChart data={dailySales(monthData.sales, month)} monthName={monthName} />
+        <MonthlyTrendChart data={monthlyTrend(trendMonths, trendRows.sales, trendRows.transactions)} />
+        <SharePieChart
+          title="Sales by category"
+          description={`${monthName} · share of sales revenue`}
+          data={salesByCategory(monthData.sales)}
+          emptyText="No sales this month yet."
+        />
+        <SharePieChart
+          title="Expenses by category"
+          description={`${monthName} · share of expenses`}
+          data={expensesByCategory(monthData.transactions)}
+          emptyText="No expenses recorded this month."
+        />
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard
           title="Low stock"
@@ -95,7 +124,8 @@ export default async function DashboardPage() {
             <ul className="divide-y">
               {lowStock.slice(0, 8).map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0">
+                  <ProductThumb product={p} />
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {categoryLabel(p.category)} · reorder at {p.reorder_level}

@@ -1,12 +1,14 @@
 # Yadea Inventory
 
 Inventory, sales, income/expense tracking and daily/monthly reports for a bike & spare-parts shop.
-Mobile-first, single admin login, currency LKR.
+Mobile-first, admin-only logins (one or more admins), currency LKR.
 
 ## Features
 
 - **Products & stock**: bikes, spare parts, accessories. Each has an MRP, a **supplier discount you get when buying** (default **30%**; customers are not discounted),
   a cost (MRP − discount, kept as a weighted average across purchases), a selling price and a low-stock alert level.
+- **Product photos**: one optional photo per product (take one with the phone camera or pick from the gallery).
+  Photos are resized in the browser (max 1200px JPEG, usually 100-300 KB) before upload and kept in a **private** bucket.
 - **Stock in (purchases)**: multi-item purchases with per-line MRP and discount %, plus "apply discount to all".
   Adds stock and updates the average cost.
 - **Sales**: multi-item sales. Stock is deducted and revenue recorded automatically. Bikes record chassis and motor numbers.
@@ -15,7 +17,9 @@ Mobile-first, single admin login, currency LKR.
 - **Reports**: daily (pick a date) and monthly (pick a month). Shows revenue, COGS, gross profit, other income, expenses,
   net profit and stock purchases, plus breakdowns by day, product, expense category and payment method.
   Export to **PDF** or **CSV**.
-- **Dashboard**: today's and this month's figures, low stock, recent sales.
+- **Dashboard**: today's and this month's figures, plus charts: daily sales this month (bar), revenue / expenses /
+  net profit for the last 12 months (bar), sales by category and expenses by category (donut). Every chart has a
+  **Table** button that shows the same numbers as a table. Also shows low stock and recent sales.
 
 ## Tech stack (all free tiers)
 
@@ -25,6 +29,8 @@ Mobile-first, single admin login, currency LKR.
 | Database + login | Supabase (Postgres, Auth, Row Level Security) |
 | Hosting | Vercel (Hobby), deployed by GitHub Actions using the Vercel CLI |
 | Reports | jsPDF + autotable (PDF), CSV generated in the browser |
+| Charts | Recharts |
+| Product photos | Supabase Storage (private bucket) |
 
 ## Security: no data through public links
 
@@ -32,7 +38,9 @@ Mobile-first, single admin login, currency LKR.
   There are no public API routes.
 - Every table has Row Level Security. Only emails in `public.admins` can read or write anything.
   Anonymous users and any other account get **zero rows**, and that is covered by tests (`npm run test:db`).
-- Sign-ups are disabled. You create the single admin user yourself.
+- Sign-ups are disabled. You create every admin user yourself (see [Adding another admin](#adding-another-admin)).
+- Product photos live in a private Supabase Storage bucket that only admins can read (Storage RLS). The app streams
+  them through its own signed-in route (`/product-image/...`), so there are no public or shareable image URLs.
 - Reports are built in your browser and downloaded directly. They are never uploaded, so they have no shareable URL.
 - Responses send `noindex`, `no-store`, `X-Frame-Options: DENY` and related headers. `robots.txt` disallows everything.
 - Only production is deployed (from GitHub Actions), so Vercel never creates public preview URLs for branches.
@@ -60,8 +68,11 @@ Mobile-first, single admin login, currency LKR.
 2. Create an empty project and link it **without connecting Git** by running this on your computer, in this folder:
    ```bash
    npx vercel login
-   npx vercel link --yes
+   npx vercel link --yes --project yadea-inventory-management-app
+   npx vercel git disconnect --yes
    ```
+   Vercel project names must be lowercase, which is why `--project` is needed (the folder name has capitals).
+   `vercel link` connects the GitHub repo automatically; `git disconnect` undoes that, so only GitHub Actions deploys.
    This creates `.vercel/project.json` (git-ignored) containing `orgId` and `projectId`.
 3. In the Vercel project, go to **Settings → Deployment Protection** and keep **Vercel Authentication** on
    ("Standard Protection"). The auto-generated `*-hash.vercel.app` deployment URLs then need a Vercel login,
@@ -99,6 +110,30 @@ The production URL appears on the workflow run's summary page. Sign in with the 
 
 > Free Supabase projects pause after 7 days with no activity. Daily use keeps the project awake.
 > If it does pause, open the Supabase dashboard and click *Restore*.
+
+---
+
+## Adding another admin
+
+Each admin has their own login. Adding one takes two steps in the Supabase dashboard:
+
+1. **Create the login**: **Authentication → Users → Add user → Create new user**. Enter their email and a password,
+   and tick *Auto Confirm User*. (Sign-ups stay disabled, so this is the only way to create accounts.)
+2. **Allow it**: open **SQL Editor** and run, with their email:
+   ```sql
+   insert into public.admins (email) values ('new.admin@example.com') on conflict do nothing;
+   ```
+
+They can now sign in with that email and password. A login that is **not** in `public.admins` can sign in but
+sees no data and cannot change anything.
+
+To **remove** an admin, run `delete from public.admins where lower(email) = lower('old.admin@example.com');`, then
+delete the user under **Authentication → Users** as well.
+
+To see the current admins: `select email from public.admins order by email;`
+
+> The `ADMIN_EMAIL` GitHub secret is re-added on every deploy. To remove that particular admin,
+> change the secret first.
 
 ---
 

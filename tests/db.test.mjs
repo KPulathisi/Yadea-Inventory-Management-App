@@ -47,6 +47,11 @@ ok(true, "migration applied");
 await db.exec(migration);
 ok(true, "migration is re-runnable");
 
+const [imgCol] = (await db.query(
+  `select data_type from information_schema.columns where table_schema='public' and table_name='products' and column_name='image_path'`,
+)).rows;
+ok(imgCol?.data_type === "text", "products.image_path column exists (storage setup skipped outside Supabase)");
+
 await db.exec(`insert into public.admins(email) values ('owner@shop.lk')`);
 
 const asUser = async (email, fn) => {

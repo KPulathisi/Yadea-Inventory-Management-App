@@ -14,6 +14,11 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    // Product photos are compressed in the browser (~150-300 KB) before upload;
+    // this leaves headroom for the occasional larger PNG.
+    serverActions: { bodySizeLimit: "3mb" },
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -25,9 +30,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // Logged-in pages contain business data: never cache them in shared caches
+      // Logged-in pages contain business data: never cache them in shared caches.
+      // Product photos set their own private, long-lived cache header in their route.
       {
-        source: "/((?!_next/static|_next/image).*)",
+        source: "/((?!_next/static|_next/image|product-image/).*)",
         headers: [{ key: "Cache-Control", value: "private, no-store, max-age=0" }],
       },
     ];
