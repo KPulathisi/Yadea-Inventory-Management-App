@@ -19,7 +19,7 @@ async function fetchAll<T>(
 }
 
 const SALE_SELECT =
-  "id, sale_date, customer_name, customer_phone, payment_method, note, total, total_cost, created_at, sale_items(id, product_id, quantity, unit_price, unit_cost, line_total, chassis_no, motor_no, products(name, sku, category))";
+  "id, sale_date, customer_name, customer_phone, payment_method, note, discount, total, total_cost, created_at, sale_items(id, product_id, quantity, unit_price, unit_cost, line_total, discount, chassis_no, motor_no, products(name, sku, category))";
 
 const PURCHASE_SELECT =
   "id, purchase_date, supplier, invoice_no, note, total_cost, created_at, purchase_items(id, product_id, quantity, list_price, discount_pct, unit_cost, line_total, products(name, sku, category))";

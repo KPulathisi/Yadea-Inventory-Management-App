@@ -11,6 +11,7 @@ const saleSchema = z.object({
   customer_phone: z.string().trim().max(50).optional(),
   payment_method: z.enum(["cash", "card", "bank_transfer", "cheque", "other"]),
   note: z.string().trim().max(1000).optional(),
+  discount: z.coerce.number().min(0, "Discount cannot be negative").finite().default(0),
   items: z
     .array(
       z.object({
@@ -28,6 +29,7 @@ export type SaleInput = z.input<typeof saleSchema>;
 
 function revalidate() {
   revalidatePath("/sales");
+  revalidatePath("/sales/new");
   revalidatePath("/products");
   revalidatePath("/reports");
   revalidatePath("/");

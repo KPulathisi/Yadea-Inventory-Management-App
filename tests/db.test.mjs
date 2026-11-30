@@ -120,6 +120,31 @@ await asUser("owner@shop.lk", async () => {
   const [p3] = await q(`select quantity from products where id='${pad.id}'`);
   ok(b3.quantity === 2 && p3.quantity === 20, `delete sale restores stock (bike ${b3.quantity}, pad ${p3.quantity})`);
 
+  // Bill discount is shared across the lines; line totals still add up to the sale total
+  const [{ create_sale: dsid }] = await q(`select create_sale(
+    '{"sale_date":"2026-11-30","payment_method":"cash","discount":1000}',
+    '[{"product_id":"${bike.id}","quantity":1,"unit_price":480000},
+      {"product_id":"${pad.id}","quantity":3,"unit_price":2000}]')`);
+  const [ds] = await q(`select total, discount from sales where id='${dsid}'`);
+  ok(Number(ds.total) === 485000 && Number(ds.discount) === 1000, `discounted sale total = ${ds.total}, discount ${ds.discount}`);
+  const [dl] = await q(`select sum(line_total) lt, sum(discount) d from sale_items where sale_id='${dsid}'`);
+  ok(Number(dl.lt) === 485000 && Number(dl.d) === 1000, `line totals ${dl.lt} / line discounts ${dl.d} match the bill`);
+  const [padLine] = await q(`select discount, line_total from sale_items where sale_id='${dsid}' and product_id='${pad.id}'`);
+  ok(Number(padLine.discount) === 12.35 && Number(padLine.line_total) === 5987.65, `pad line gets its share (${padLine.discount})`);
+  await expectError(
+    `select create_sale('{"discount":5000}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000}]')`,
+    /cannot be more than the bill/,
+    "discount above the bill rejected",
+  );
+  await expectError(
+    `select create_sale('{"discount":-1}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000}]')`,
+    /cannot be negative/,
+    "negative discount rejected",
+  );
+  const [p5] = await q(`select quantity from products where id='${pad.id}'`);
+  ok(p5.quantity === 17, `rejected discounted sales rolled back (pad stock ${p5.quantity})`);
+  await q(`select delete_sale('${dsid}')`);
+
   // Now purchase can be deleted and the average cost reverts
   await q(`select delete_purchase('${pid}')`);
   const [b4] = await q(`select quantity, cost_price from products where id='${bike.id}'`);

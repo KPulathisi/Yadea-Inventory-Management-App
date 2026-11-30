@@ -38,6 +38,8 @@ function summaryRows(d: ReportData): ReportModel["summary"] {
 }
 
 function salesDetail(d: ReportData, withDate: boolean): ReportSection {
+  // The bill-discount column only appears when some sale in the period had one.
+  const withDisc = d.sales.some((s) => Number(s.discount) > 0);
   const rows: Cell[][] = [];
   for (const s of [...d.sales].reverse()) {
     for (const i of s.sale_items) {
@@ -51,12 +53,14 @@ function salesDetail(d: ReportData, withDate: boolean): ReportSection {
         paymentLabel(s.payment_method),
         i.quantity,
         Number(i.unit_price),
+        ...(withDisc ? [Number(i.discount)] : []),
         Number(i.line_total),
         r2(Number(i.line_total) - i.quantity * Number(i.unit_cost)),
       ]);
     }
   }
   const qty = rows.reduce((n, r) => n + Number(r[withDate ? 4 : 3]), 0);
+  const discTotal = r2(d.sales.reduce((n, s) => n + Number(s.discount), 0));
   return {
     title: "Sales",
     columns: [
@@ -66,6 +70,7 @@ function salesDetail(d: ReportData, withDate: boolean): ReportSection {
       { header: "Payment", kind: "text" },
       { header: "Qty", kind: "int" },
       { header: "Unit price", kind: "money" },
+      ...(withDisc ? [{ header: "Discount", kind: "money" as const }] : []),
       { header: "Total", kind: "money" },
       { header: "Profit", kind: "money" },
     ],
@@ -77,6 +82,7 @@ function salesDetail(d: ReportData, withDate: boolean): ReportSection {
       "",
       qty,
       "",
+      ...(withDisc ? [discTotal] : []),
       d.summary.salesRevenue,
       d.summary.grossProfit,
     ],

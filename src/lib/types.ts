@@ -26,6 +26,8 @@ export type SaleItem = {
   unit_price: number;
   unit_cost: number;
   line_total: number;
+  /** This line's share of the bill discount (line_total is already after it). */
+  discount: number;
   chassis_no: string | null;
   motor_no: string | null;
   products: { name: string; sku: string | null; category: Category } | null;
@@ -38,6 +40,8 @@ export type Sale = {
   customer_phone: string | null;
   payment_method: PaymentMethod;
   note: string | null;
+  /** Bill discount in Rs. (total is already after it). */
+  discount: number;
   total: number;
   total_cost: number;
   created_at: string;

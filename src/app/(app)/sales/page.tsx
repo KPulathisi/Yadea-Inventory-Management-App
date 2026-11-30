@@ -96,6 +96,12 @@ export default async function SalesPage(props: PageProps<"/sales">) {
                   </li>
                 ))}
               </ul>
+              {Number(s.discount) > 0 && (
+                <p className="mt-2 flex justify-between px-3 text-sm text-muted-foreground">
+                  <span>Bill discount</span>
+                  <span className="tabular-nums">−{money(s.discount)}</span>
+                </p>
+              )}
               {s.note && <p className="mt-2 text-xs text-muted-foreground">{s.note}</p>}
             </li>
           ))}
