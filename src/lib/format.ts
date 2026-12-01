@@ -62,6 +62,19 @@ export function formatDate(iso: string) {
   });
 }
 
+/** "30 Nov 2026, 2:15 pm" in Sri Lanka time, for timestamps */
+export function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: TIME_ZONE,
+  });
+}
+
 /** "November 2026" */
 export function formatMonth(month: string) {
   const [y, m] = month.split("-").map(Number);

@@ -20,11 +20,13 @@ export function ConfirmDelete({
   description,
   action,
   label = "Delete",
+  successMessage = "Deleted",
 }: {
   title: string;
   description: string;
   action: () => Promise<ActionResult>;
   label?: string;
+  successMessage?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -55,7 +57,8 @@ export function ConfirmDelete({
                 startTransition(async () => {
                   const res = await action();
                   if (res.ok) {
-                    toast.success("Deleted");
+                    if (res.warning) toast.warning(res.warning);
+                    else toast.success(successMessage);
                     setOpen(false);
                   } else {
                     toast.error(res.error);

@@ -183,5 +183,43 @@ await asUser("OWNER@SHOP.LK", async () => {
   ok((await q(`select * from products`)).length === 2, "admin email match is case-insensitive");
 });
 
+// --- Admin management (main admin = ADMIN_EMAIL, set by the deploy workflow) ---
+await db.exec(`insert into public.admins(email) values ('Mixed@Shop.LK')`);
+ok((await q(`select email from admins where email = 'mixed@shop.lk'`)).length === 1, "admin emails are stored in lower case");
+
+await asUser("owner@shop.lk", async () => {
+  ok((await q(`select public.is_owner() o`))[0].o === false, "no main admin before set_main_admin");
+  await expectError(`select public.set_main_admin('owner@shop.lk')`, /permission denied/, "app users cannot call set_main_admin");
+});
+
+await db.exec(`select public.set_main_admin(' Owner@Shop.lk ')`);
+ok((await q(`select email from admins where is_owner`)).map((r) => r.email).join() === "owner@shop.lk", "set_main_admin marks the main admin");
+
+await asUser("owner@shop.lk", async () => {
+  ok((await q(`select public.is_owner() o`))[0].o === true, "main admin: is_owner() is true");
+  ok((await q(`select * from admins`)).length === 2, "main admin can list every admin");
+  await q(`insert into admins(email) values ('Helper@Shop.lk')`);
+  ok((await q(`select * from admins where email = 'helper@shop.lk'`)).length === 1, "main admin can add an admin");
+  await expectError(`insert into admins(email, is_owner) values ('second@shop.lk', true)`, /row-level security/, "main admin cannot create another main admin");
+  ok((await q(`delete from admins where email = 'owner@shop.lk' returning email`)).length === 0, "main admin row cannot be deleted from the app");
+  ok((await q(`update admins set is_owner = true where email = 'helper@shop.lk' returning email`)).length === 0, "admins rows cannot be updated from the app");
+  ok((await q(`delete from admins where email = 'mixed@shop.lk' returning email`)).length === 1, "main admin can remove an admin");
+});
+
+await asUser("helper@shop.lk", async () => {
+  ok((await q(`select public.is_owner() o`))[0].o === false, "other admin: is_owner() is false");
+  ok((await q(`select * from products`)).length === 2, "other admin still has full data access");
+  ok((await q(`select email from admins`)).map((r) => r.email).join() === "helper@shop.lk", "other admin sees only their own admins row");
+  await expectError(`insert into admins(email) values ('friend@shop.lk')`, /row-level security/, "other admin cannot add admins");
+  ok((await q(`delete from admins where email = 'owner@shop.lk' returning email`)).length === 0, "other admin cannot remove admins");
+});
+
+// Changing ADMIN_EMAIL moves the main admin flag; the old one stays a normal admin
+await db.exec(`select public.set_main_admin('helper@shop.lk')`);
+const owners = await q(`select email from admins where is_owner`);
+ok(owners.length === 1 && owners[0].email === "helper@shop.lk", "set_main_admin moves the flag to the new email");
+ok((await q(`select * from admins where email = 'owner@shop.lk'`)).length === 1, "previous main admin keeps normal admin access");
+await db.exec(`select public.set_main_admin('owner@shop.lk')`);
+
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
 process.exit(failures ? 1 : 0);

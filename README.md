@@ -1,7 +1,7 @@
 # Yadea Inventory
 
 Inventory, sales, income/expense tracking and daily/monthly reports for a bike & spare-parts shop.
-Mobile-first, admin-only logins (one or more admins), currency LKR.
+Mobile-first, admin-only logins (one or more admins, managed in the app by the main admin), currency LKR.
 
 ## Features
 
@@ -38,7 +38,9 @@ Mobile-first, admin-only logins (one or more admins), currency LKR.
   There are no public API routes.
 - Every table has Row Level Security. Only emails in `public.admins` can read or write anything.
   Anonymous users and any other account get **zero rows**, and that is covered by tests (`npm run test:db`).
-- Sign-ups are disabled. You create every admin user yourself (see [Adding another admin](#adding-another-admin)).
+- Sign-ups are disabled. Only the main admin creates admin logins (see [Adding another admin](#adding-another-admin)).
+  The Supabase secret key used for that is server-only, and every admin action re-checks on the server that the
+  caller is the main admin.
 - Product photos live in a private Supabase Storage bucket that only admins can read (Storage RLS). The app streams
   them through its own signed-in route (`/product-image/...`), so there are no public or shareable image URLs.
 - Reports are built in your browser and downloaded directly. They are never uploaded, so they have no shareable URL.
@@ -61,6 +63,8 @@ Mobile-first, admin-only logins (one or more admins), currency LKR.
    - **Project URL**: `https://<ref>.supabase.co`
    - **Publishable key**: Project Settings → API Keys (`sb_publishable_…`, or the legacy `anon` key)
    - **Access token**: <https://supabase.com/dashboard/account/tokens> → Generate new token
+   - **Secret key**: Project Settings → API Keys → Secret keys (`sb_secret_…`, or the legacy `service_role` key).
+     Used only on the server so the main admin can add and remove admins from the app. Never share it.
 
 ### 2. Vercel (hosting)
 
@@ -89,7 +93,8 @@ and add these **repository secrets**:
 | `SUPABASE_ACCESS_TOKEN` | Supabase access token |
 | `SUPABASE_PROJECT_ID` | Supabase project ref |
 | `SUPABASE_DB_PASSWORD` | Database password from step 1.1 |
-| `ADMIN_EMAIL` | The login email you created in step 1.3 |
+| `ADMIN_EMAIL` | The login email you created in step 1.3. This person is the **main admin** |
+| `SUPABASE_SECRET_KEY` | Supabase secret key (for the Admins page) |
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable (or anon) key |
 | `VERCEL_TOKEN` | Vercel token |
@@ -103,8 +108,10 @@ Optional **repository variable**: `SHOP_NAME` (shown in the header and on PDFs).
 Push to `main`, or run **Actions → CI / Deploy → Run workflow**. The workflow then:
 
 1. Runs lint, typecheck, database tests and a build check
-2. Installs the **Supabase CLI** and applies migrations in `supabase/migrations`, then allowlists `ADMIN_EMAIL`
-3. Installs the **Vercel CLI**, builds, and deploys the prebuilt output to production
+2. Installs the **Supabase CLI** and applies migrations in `supabase/migrations`, then makes `ADMIN_EMAIL` the
+   main admin
+3. Installs the **Vercel CLI**, saves `SUPABASE_SECRET_KEY` on the Vercel project as a *Sensitive* runtime variable,
+   builds, and deploys the prebuilt output to production
 
 The production URL appears on the workflow run's summary page. Sign in with the user from step 1.3.
 
@@ -115,25 +122,35 @@ The production URL appears on the workflow run's summary page. Sign in with the 
 
 ## Adding another admin
 
-Each admin has their own login. Adding one takes two steps in the Supabase dashboard:
+There can be any number of admins. Each has their own login, and **every admin can use every part of the app**.
 
-1. **Create the login**: **Authentication → Users → Add user → Create new user**. Enter their email and a password,
-   and tick *Auto Confirm User*. (Sign-ups stay disabled, so this is the only way to create accounts.)
-2. **Allow it**: open **SQL Editor** and run, with their email:
-   ```sql
-   insert into public.admins (email) values ('new.admin@example.com') on conflict do nothing;
-   ```
+The **main admin** is the person whose email is in the `ADMIN_EMAIL` GitHub secret. Only the main admin sees the
+**Admins** page (in the menu), where they can:
 
-They can now sign in with that email and password. A login that is **not** in `public.admins` can sign in but
-sees no data and cannot change anything.
+- **Add admin**: enter an email and a password. The login is created and given access in one step. No email is sent,
+  so share the password with them yourself.
+- **Set password**: give an admin a new password (for example, if they forgot it).
+- **Remove admin**: removes access straight away and deletes the login. Records they entered stay.
+- **Logins without access**: logins created in the Supabase dashboard that are not admins yet. Give them access or
+  delete them.
 
-To **remove** an admin, run `delete from public.admins where lower(email) = lower('old.admin@example.com');`, then
-delete the user under **Authentication → Users** as well.
+The Admins page needs the `SUPABASE_SECRET_KEY` GitHub secret (see [step 3](#3-github-cicd)). Without it, the page
+only lists the admins.
 
-To see the current admins: `select email from public.admins order by email;`
+To make someone else the main admin, change the `ADMIN_EMAIL` secret and run the deploy workflow. The previous main
+admin stays a normal admin; remove them from the Admins page if needed. The main admin cannot be removed from the app.
 
-> The `ADMIN_EMAIL` GitHub secret is re-added on every deploy. To remove that particular admin,
-> change the secret first.
+<details>
+<summary>Without the app (Supabase dashboard)</summary>
+
+1. **Authentication → Users → Add user → Create new user**: enter their email and a password, and tick
+   *Auto Confirm User*.
+2. **SQL Editor**: `insert into public.admins (email) values ('new.admin@example.com') on conflict do nothing;`
+
+To remove one: `delete from public.admins where email = lower('old.admin@example.com');`, then delete the user under
+**Authentication → Users**. To list them: `select email, is_owner from public.admins order by email;`
+
+</details>
 
 ---
 
@@ -150,6 +167,9 @@ Your login email must be in `public.admins`. The deploy workflow adds it, or you
 ```sql
 insert into public.admins (email) values ('you@example.com') on conflict do nothing;
 ```
+
+To try the Admins page locally, also make yourself the main admin with `select public.set_main_admin('you@example.com');`
+and put `SUPABASE_SECRET_KEY` in `.env.local`.
 
 | Command | What it does |
 | --- | --- |

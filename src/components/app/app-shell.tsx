@@ -20,10 +20,18 @@ function Brand({ name }: { name: string }) {
   );
 }
 
-function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavList({
+  pathname,
+  isMainAdmin,
+  onNavigate,
+}: {
+  pathname: string;
+  isMainAdmin: boolean;
+  onNavigate?: () => void;
+}) {
   return (
     <nav className="grid gap-1">
-      {NAV_ITEMS.map((item) => {
+      {NAV_ITEMS.filter((item) => isMainAdmin || !item.mainAdminOnly).map((item) => {
         const active = isActive(pathname, item.href);
         return (
           <Link
@@ -70,10 +78,12 @@ function AccountFooter({ email }: { email: string }) {
 export function AppShell({
   shopName,
   email,
+  isMainAdmin,
   children,
 }: {
   shopName: string;
   email: string;
+  isMainAdmin: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -84,7 +94,7 @@ export function AppShell({
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r bg-card p-4 md:flex">
         <Brand name={shopName} />
-        <NavList pathname={pathname} />
+        <NavList pathname={pathname} isMainAdmin={isMainAdmin} />
         <AccountFooter email={email} />
       </aside>
 
@@ -101,7 +111,7 @@ export function AppShell({
           <SheetHeader className="p-0">
             <SheetTitle>Menu</SheetTitle>
           </SheetHeader>
-          <NavList pathname={pathname} onNavigate={() => setOpen(false)} />
+          <NavList pathname={pathname} isMainAdmin={isMainAdmin} onNavigate={() => setOpen(false)} />
           <AccountFooter email={email} />
         </SheetContent>
       </Sheet>

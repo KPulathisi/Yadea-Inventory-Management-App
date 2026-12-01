@@ -18,6 +18,21 @@ export async function getAuthedClient() {
   return supabase;
 }
 
+type ServerClient = Awaited<ReturnType<typeof createClient>>;
+
+/** True when the signed-in user is the main admin (the ADMIN_EMAIL owner). */
+export async function isMainAdmin(supabase: ServerClient) {
+  const { data, error } = await supabase.rpc("is_owner");
+  return !error && data === true;
+}
+
+/** For main-admin-only pages: everyone else is sent to the dashboard. */
+export async function requireMainAdmin() {
+  const ctx = await requireUser();
+  if (!(await isMainAdmin(ctx.supabase))) redirect("/");
+  return ctx;
+}
+
 /** Turns Postgres/Supabase errors into readable messages. */
 export function friendlyError(message: string | undefined) {
   if (!message) return "Something went wrong";

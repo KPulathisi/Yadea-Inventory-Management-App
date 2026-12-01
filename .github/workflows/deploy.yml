@@ -1,8 +1,9 @@
 # CI/CD: everything runs inside GitHub Actions.
 # - Pull requests: lint, typecheck, DB tests and a build (no deploy).
 # - Push to main (or manual run): the same checks, then
-#     1. Supabase CLI  -> applies new migrations + makes sure ADMIN_EMAIL is an admin
-#     2. Vercel CLI    -> builds here and uploads the prebuilt output to production
+#     1. Supabase CLI  -> applies new migrations + makes ADMIN_EMAIL the main admin
+#     2. Vercel CLI    -> stores SUPABASE_SECRET_KEY as a sensitive runtime variable,
+#                         builds here and uploads the prebuilt output to production
 # The repo is NOT connected to Vercel's Git integration, so Vercel never builds
 # preview deployments with public URLs. See README "Deploy" for the secrets.
 
@@ -79,11 +80,11 @@ jobs:
       - name: Apply migrations
         run: supabase db push --remote="$SUPABASE_PROJECT_ID" --password "$SUPABASE_DB_PASSWORD" --yes
 
-      - name: Ensure admin email is allowlisted
+      - name: Make ADMIN_EMAIL the main admin
         run: |
           email="${ADMIN_EMAIL//\'/\'\'}"
           supabase db query --remote="$SUPABASE_PROJECT_ID" --yes \
-            "insert into public.admins (email) values (lower('$email')) on conflict do nothing;"
+            "select public.set_main_admin('$email');"
 
   deploy:
     name: Deploy to Vercel (Vercel CLI)
@@ -96,6 +97,8 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      # Server-only. Lets the main admin create/delete logins on the Admins page.
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       # NEXT_PUBLIC_* values are baked into the build here, so they only need
       # to live in GitHub secrets (nothing to configure in the Vercel dashboard).
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -119,6 +122,18 @@ jobs:
 
       - name: Install Vercel CLI
         run: npm install --global vercel@${{ env.VERCEL_CLI_VERSION }}
+
+      # Runtime-only secret: saved on the Vercel project as a Sensitive variable (its value
+      # can't be read back and isn't in the build output). Re-sent on every deploy, so
+      # rotating the GitHub secret is enough.
+      - name: Store SUPABASE_SECRET_KEY on Vercel
+        run: |
+          if [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::warning::SUPABASE_SECRET_KEY secret is not set. The Admins page cannot add or remove admins until it is."
+            exit 0
+          fi
+          printf '%s' "$SUPABASE_SECRET_KEY" | vercel env add SUPABASE_SECRET_KEY \
+            --environment=production --sensitive --force --yes --token="$VERCEL_TOKEN"
 
       - name: Pull Vercel project settings
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
