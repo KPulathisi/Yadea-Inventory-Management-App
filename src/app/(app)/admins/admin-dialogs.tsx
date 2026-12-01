@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Eye, EyeOff, KeyRound, ShieldCheck, UserPlus } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/app/ui-bits";
 import type { ActionResult } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { addAdmin, grantAccess, setAdminPassword } from "./actions";
 
 function PasswordInput({
@@ -54,43 +55,170 @@ function PasswordInput({
   );
 }
 
-/** Add a new admin (email + password), or set the password of an existing one. */
-function CredentialsDialog({
-  mode,
-  email: fixedEmail,
-  trigger,
-}: {
-  mode: "add" | "password";
-  email?: string;
-  trigger: (open: () => void) => React.ReactNode;
-}) {
+type AdminRow = { key: string; email: string; password: string; error?: string };
+
+const MAX_ADMIN_ROWS = 10;
+let seq = 0;
+const newAdminRow = (): AdminRow => ({ key: `a${++seq}`, email: "", password: "" });
+
+/** Add one or more admins (email + password each). Each is saved on its own. */
+export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [rows, setRows] = useState<AdminRow[]>(() => [newAdminRow()]);
   const [pending, startTransition] = useTransition();
-  const isAdd = mode === "add";
-  const formId = isAdd ? "add-admin-form" : `password-form-${fixedEmail}`;
 
   function onOpenChange(next: boolean) {
-    if (next) {
-      setEmail("");
-      setPassword("");
+    if (next) setRows([newAdminRow()]);
+    setOpen(next);
+  }
+
+  function update(key: string, patch: Partial<AdminRow>) {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch, error: undefined } : r)));
+  }
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const emails = rows.map((r) => r.email.trim().toLowerCase());
+    const dupe = emails.findIndex((m, i) => emails.indexOf(m) !== i);
+    if (dupe >= 0) {
+      setRows((prev) => prev.map((r, i) => (i === dupe ? { ...r, error: "This email is already in the list above" } : r)));
+      return;
     }
+
+    startTransition(async () => {
+      // Logins can't be created all-or-nothing, so each admin is added on its own.
+      // Added rows disappear; rows that failed stay with their error to fix and retry.
+      const failed: AdminRow[] = [];
+      let added = 0;
+      for (const row of rows) {
+        const res = await addAdmin({ email: row.email, password: row.password });
+        if (res.ok) {
+          added++;
+          if (res.warning) toast.warning(`${row.email}: ${res.warning}`);
+        } else {
+          failed.push({ ...row, error: res.error });
+        }
+      }
+
+      if (added) toast.success(added === 1 ? "Admin added" : `${added} admins added`);
+      if (failed.length === 0) {
+        setOpen(false);
+        return;
+      }
+      toast.error(failed.length === 1 ? "1 admin was not added" : `${failed.length} admins were not added`);
+      setRows(failed);
+    });
+  }
+
+  return (
+    <>
+      <Button className="h-10 w-full sm:w-auto" onClick={() => onOpenChange(true)} disabled={disabled}>
+        <UserPlus /> Add admins
+      </Button>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add admins</DialogTitle>
+            <DialogDescription>
+              They will be able to use every part of the app. Share each email and password with them yourself; no
+              email is sent.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form id="add-admins-form" onSubmit={onSubmit} className="grid gap-3">
+            {rows.map((r, i) => (
+              <div
+                key={r.key}
+                className={cn("grid gap-3 rounded-lg border p-3", r.error && "border-destructive ring-3 ring-destructive/20")}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Admin {i + 1}</span>
+                  {rows.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove admin ${i + 1}`}
+                      disabled={pending}
+                      onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
+                      className="-my-1 -mr-1 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  )}
+                </div>
+                {r.error && <p className="text-sm font-medium text-destructive">{r.error}</p>}
+                <Field label="Email" htmlFor={`${r.key}-email`}>
+                  <Input
+                    id={`${r.key}-email`}
+                    type="email"
+                    required
+                    autoComplete="off"
+                    inputMode="email"
+                    value={r.email}
+                    onChange={(e) => update(r.key, { email: e.target.value })}
+                    placeholder="name@example.com"
+                    className="h-10"
+                  />
+                </Field>
+                <Field label="Password" htmlFor={`${r.key}-password`} hint="At least 8 characters.">
+                  <PasswordInput
+                    id={`${r.key}-password`}
+                    value={r.password}
+                    onChange={(password) => update(r.key, { password })}
+                  />
+                </Field>
+              </div>
+            ))}
+            {rows.length < MAX_ADMIN_ROWS && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10"
+                disabled={pending}
+                onClick={() => setRows((prev) => [...prev, newAdminRow()])}
+              >
+                <Plus /> Add another admin
+              </Button>
+            )}
+          </form>
+
+          <DialogFooter>
+            <Button variant="outline" className="h-10" onClick={() => onOpenChange(false)} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="submit" form="add-admins-form" className="h-10" disabled={pending}>
+              {pending ? "Saving…" : rows.length === 1 ? "Add admin" : `Add ${rows.length} admins`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** Set the password of an existing admin (creates the login if they have none). */
+function PasswordDialog({ email, trigger }: { email: string; trigger: (open: () => void) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [pending, startTransition] = useTransition();
+  const formId = `password-form-${email}`;
+
+  function onOpenChange(next: boolean) {
+    if (next) setPassword("");
     setOpen(next);
   }
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const res = isAdd
-        ? await addAdmin({ email, password })
-        : await setAdminPassword({ email: fixedEmail ?? "", password });
+      const res = await setAdminPassword({ email, password });
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
       if (res.warning) toast.warning(res.warning);
-      else toast.success(isAdd ? "Admin added" : "Password updated");
+      else toast.success("Password updated");
       setOpen(false);
     });
   }
@@ -101,30 +229,11 @@ function CredentialsDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{isAdd ? "Add admin" : "Set password"}</DialogTitle>
-            <DialogDescription>
-              {isAdd
-                ? "They will be able to use every part of the app. Share the email and password with them yourself; no email is sent."
-                : `New password for ${fixedEmail}. Share it with them yourself; no email is sent.`}
-            </DialogDescription>
+            <DialogTitle>Set password</DialogTitle>
+            <DialogDescription>New password for {email}. Share it with them yourself; no email is sent.</DialogDescription>
           </DialogHeader>
 
           <form id={formId} onSubmit={onSubmit} className="grid gap-4">
-            {isAdd && (
-              <Field label="Email" htmlFor="admin-email">
-                <Input
-                  id="admin-email"
-                  type="email"
-                  required
-                  autoComplete="off"
-                  inputMode="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="h-10"
-                />
-              </Field>
-            )}
             <Field label="Password" htmlFor={`${formId}-password`} hint="At least 8 characters.">
               <PasswordInput id={`${formId}-password`} value={password} onChange={setPassword} />
             </Field>
@@ -135,7 +244,7 @@ function CredentialsDialog({
               Cancel
             </Button>
             <Button type="submit" form={formId} className="h-10" disabled={pending}>
-              {pending ? "Saving…" : isAdd ? "Add admin" : "Save password"}
+              {pending ? "Saving…" : "Save password"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -144,24 +253,10 @@ function CredentialsDialog({
   );
 }
 
-export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
-  return (
-    <CredentialsDialog
-      mode="add"
-      trigger={(open) => (
-        <Button className="h-10 w-full sm:w-auto" onClick={open} disabled={disabled}>
-          <UserPlus /> Add admin
-        </Button>
-      )}
-    />
-  );
-}
-
 export function SetPasswordDialog({ email, hasLogin }: { email: string; hasLogin: boolean }) {
   const label = hasLogin ? "Set password" : "Create login";
   return (
-    <CredentialsDialog
-      mode="password"
+    <PasswordDialog
       email={email}
       trigger={(open) => (
         <Button variant="outline" size="sm" className="h-9" onClick={open}>

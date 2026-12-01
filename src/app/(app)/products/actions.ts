@@ -64,37 +64,103 @@ export async function saveProduct(
     return { ok: true, id };
   }
 
-  // New product with opening stock: create it empty, then add the stock as a
-  // purchase so it shows under Purchases and in reports, not only in the stock count.
-  const openingQty = parsed.data.quantity;
-  const viaPurchase = Boolean(options.recordPurchase) && openingQty > 0;
+  const created = await insertProducts(supabase, [{ data: parsed.data, recordPurchase: Boolean(options.recordPurchase) }]);
+  if (!created.ok) return created;
 
-  const { data, error } = await supabase
+  revalidate();
+  const warning = created.warnings[0];
+  return warning
+    ? { ok: true, id: created.ids[0], warning: `Stock was added, but no purchase was recorded: ${warning}` }
+    : { ok: true, id: created.ids[0] };
+}
+
+type Client = NonNullable<Awaited<ReturnType<typeof getAuthedClient>>>;
+type NewProduct = { data: z.output<typeof productSchema>; recordPurchase: boolean };
+
+/**
+ * Inserts all products in one statement (all or nothing). Products with opening stock
+ * are created empty and the stock is added as a purchase, so it shows under Purchases
+ * and in reports, not only in the stock count. Each product gets its own purchase.
+ * Returns the new ids in input order, plus a warning per product whose purchase failed.
+ */
+async function insertProducts(
+  supabase: Client,
+  rows: NewProduct[],
+): Promise<{ ok: true; ids: string[]; warnings: string[] } | { ok: false; error: string }> {
+  // Ids are made here so each row maps to its product without relying on RETURNING order.
+  const ids = rows.map(() => crypto.randomUUID());
+  const viaPurchase = rows.map((r) => r.recordPurchase && r.data.quantity > 0);
+
+  const { error } = await supabase
     .from("products")
-    .insert(viaPurchase ? { ...parsed.data, quantity: 0 } : parsed.data)
-    .select("id")
-    .single();
+    .insert(rows.map((r, i) => ({ ...r.data, id: ids[i], quantity: viaPurchase[i] ? 0 : r.data.quantity })));
   if (error) return { ok: false, error: friendlyError(error.message) };
 
-  if (viaPurchase) {
+  const warnings: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!viaPurchase[i]) continue;
+    const { data } = rows[i];
     const { error: purchaseError } = await supabase.rpc("create_purchase", {
       p_purchase: { note: "Opening stock (added with the product)" },
-      p_items: [{ product_id: data.id, quantity: openingQty, ...openingStockLine(parsed.data) }],
+      p_items: [{ product_id: ids[i], quantity: data.quantity, ...openingStockLine(data) }],
     });
     if (purchaseError) {
       // Keep the stock count right even if the purchase record could not be made.
-      await supabase.from("products").update({ quantity: openingQty }).eq("id", data.id);
-      revalidate();
-      return {
-        ok: true,
-        id: data.id,
-        warning: `Stock was added, but no purchase was recorded: ${friendlyError(purchaseError.message)}`,
-      };
+      await supabase.from("products").update({ quantity: data.quantity }).eq("id", ids[i]);
+      warnings.push(rows.length > 1 ? `${data.name}: ${friendlyError(purchaseError.message)}` : friendlyError(purchaseError.message));
+    }
+  }
+  return { ok: true, ids, warnings };
+}
+
+export type BulkResult =
+  | { ok: true; ids: string[]; warnings: string[] }
+  /** `row` is the 0-based index of the row to fix, when the problem is in one row. */
+  | { ok: false; error: string; row?: number };
+
+const MAX_BULK_ROWS = 50;
+
+/** Adds several new products at once. Nothing is saved if any row is invalid. */
+export async function createProducts(
+  rows: { input: ProductInput; recordPurchase: boolean }[],
+): Promise<BulkResult> {
+  const supabase = await getAuthedClient();
+  if (!supabase) return { ok: false, error: "Please sign in again" };
+  if (!Array.isArray(rows) || rows.length === 0) return { ok: false, error: "Add at least one product" };
+  if (rows.length > MAX_BULK_ROWS) return { ok: false, error: `Add at most ${MAX_BULK_ROWS} products at a time` };
+
+  const valid: NewProduct[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const parsed = productSchema.safeParse(rows[i]?.input);
+    if (!parsed.success) return { ok: false, row: i, error: `Product ${i + 1}: ${parsed.error.issues[0].message}` };
+    valid.push({ data: { ...parsed.data, is_active: true }, recordPurchase: Boolean(rows[i].recordPurchase) });
+  }
+
+  // Report SKU clashes against the exact row instead of a generic database error.
+  const seen = new Map<string, number>();
+  for (let i = 0; i < valid.length; i++) {
+    const sku = valid[i].data.sku;
+    if (!sku) continue;
+    if (seen.has(sku)) {
+      return { ok: false, row: i, error: `Product ${i + 1}: SKU “${sku}” is also used by product ${seen.get(sku)! + 1}` };
+    }
+    seen.set(sku, i);
+  }
+  if (seen.size > 0) {
+    const { data: taken, error } = await supabase.from("products").select("sku").in("sku", [...seen.keys()]);
+    if (error) return { ok: false, error: friendlyError(error.message) };
+    const clash = taken?.[0]?.sku as string | undefined;
+    if (clash) {
+      const row = seen.get(clash)!;
+      return { ok: false, row, error: `Product ${row + 1}: another product already uses SKU “${clash}”` };
     }
   }
 
+  const created = await insertProducts(supabase, valid);
+  if (!created.ok) return created;
+
   revalidate();
-  return { ok: true, id: data.id };
+  return { ok: true, ids: created.ids, warnings: created.warnings };
 }
 
 export async function deleteProduct(id: string): Promise<ActionResult> {

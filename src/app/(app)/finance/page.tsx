@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, ExternalLink, Truck, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ExternalLink, Minus, Plus, Truck, Wallet } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/app/confirm-delete";
@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, StatCard } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
 import { getPurchases, getTransactions } from "@/lib/data";
 import { paymentLabel } from "@/lib/constants";
-import { formatDate, isISOMonth, money, monthRange, thisMonthISO, todayISO } from "@/lib/format";
+import { formatDate, isISOMonth, money, monthRange, thisMonthISO } from "@/lib/format";
 import type { Purchase, Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { deleteTransaction } from "./actions";
@@ -48,7 +48,6 @@ export default async function FinancePage(props: PageProps<"/finance">) {
     getTransactions(supabase, from, to),
     getPurchases(supabase, from, to),
   ]);
-  const today = todayISO();
 
   const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
   const expense = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
@@ -74,8 +73,15 @@ export default async function FinancePage(props: PageProps<"/finance">) {
           <>
             <MonthFilter value={month} />
             <div className="flex w-full gap-2 sm:w-auto">
-              <TxnDialog defaultType="expense" today={today} />
-              <TxnDialog defaultType="income" today={today} />
+              <Link href="/finance/new?type=expense" className={cn(buttonVariants(), "h-10 flex-1 sm:flex-none")}>
+                <Minus /> Add expenses
+              </Link>
+              <Link
+                href="/finance/new?type=income"
+                className={cn(buttonVariants({ variant: "outline" }), "h-10 flex-1 sm:flex-none")}
+              >
+                <Plus /> Add income
+              </Link>
             </div>
           </>
         }
@@ -183,7 +189,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
                   {money(t.amount)}
                 </span>
                 <div className="flex shrink-0">
-                  <TxnDialog txn={t} today={today} />
+                  <TxnDialog txn={t} />
                   <ConfirmDelete
                     title="Delete this entry?"
                     description={`${t.category} · ${money(t.amount)} on ${formatDate(t.txn_date)}`}

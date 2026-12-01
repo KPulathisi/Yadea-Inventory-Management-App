@@ -38,6 +38,34 @@ export async function saveTransaction(id: string | null, input: TxnInput): Promi
   return { ok: true };
 }
 
+export type BulkTxnResult =
+  | { ok: true; count: number }
+  /** `row` is the 0-based index of the row to fix, when the problem is in one row. */
+  | { ok: false; error: string; row?: number };
+
+const MAX_BULK_ROWS = 100;
+
+/** Adds several income/expense entries in one statement. Nothing is saved if any row is invalid. */
+export async function saveTransactions(inputs: TxnInput[]): Promise<BulkTxnResult> {
+  const supabase = await getAuthedClient();
+  if (!supabase) return { ok: false, error: "Please sign in again" };
+  if (!Array.isArray(inputs) || inputs.length === 0) return { ok: false, error: "Add at least one entry" };
+  if (inputs.length > MAX_BULK_ROWS) return { ok: false, error: `Add at most ${MAX_BULK_ROWS} entries at a time` };
+
+  const rows: z.output<typeof txnSchema>[] = [];
+  for (let i = 0; i < inputs.length; i++) {
+    const parsed = txnSchema.safeParse(inputs[i]);
+    if (!parsed.success) return { ok: false, row: i, error: `Entry ${i + 1}: ${parsed.error.issues[0].message}` };
+    rows.push(parsed.data);
+  }
+
+  const { error } = await supabase.from("transactions").insert(rows);
+  if (error) return { ok: false, error: friendlyError(error.message) };
+
+  revalidate();
+  return { ok: true, count: rows.length };
+}
+
 export async function deleteTransaction(id: string): Promise<ActionResult> {
   const supabase = await getAuthedClient();
   if (!supabase) return { ok: false, error: "Please sign in again" };

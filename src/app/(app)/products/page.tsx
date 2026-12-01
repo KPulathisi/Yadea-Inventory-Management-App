@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Plus } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
 import { getProducts } from "@/lib/data";
-import { ProductDialog } from "./product-dialog";
+import { cn } from "@/lib/utils";
 import { ProductsTable } from "./products-table";
 
 export const metadata: Metadata = { title: "Products" };
@@ -16,7 +19,11 @@ export default async function ProductsPage(props: PageProps<"/products">) {
       <PageHeader
         title="Products & stock"
         description="Bikes, spare parts and accessories"
-        actions={<ProductDialog />}
+        actions={
+          <Link href="/products/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
+            <Plus /> Add products
+          </Link>
+        }
       />
       <ProductsTable products={products} initialLowOnly={params.stock === "low"} />
     </>

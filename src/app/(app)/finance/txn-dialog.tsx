@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Minus, Pencil, Plus } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,38 +21,31 @@ import { saveTransaction } from "./actions";
 
 type Kind = "income" | "expense";
 
-export function TxnDialog({
-  txn,
-  defaultType = "expense",
-  today,
-}: {
-  txn?: Transaction;
-  defaultType?: Kind;
-  today: string;
-}) {
+/** Edits one income/expense entry. New entries are added on /finance/new, several at a time. */
+export function TxnDialog({ txn }: { txn: Transaction }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [type, setType] = useState<Kind>(txn?.type ?? defaultType);
-  const [date, setDate] = useState(txn?.txn_date ?? today);
-  const [category, setCategory] = useState(txn?.category ?? "");
-  const [amount, setAmount] = useState(txn ? String(txn.amount) : "");
-  const [payment, setPayment] = useState<string>(txn?.payment_method ?? "cash");
-  const [description, setDescription] = useState(txn?.description ?? "");
+  const [type, setType] = useState<Kind>(txn.type);
+  const [date, setDate] = useState(txn.txn_date);
+  const [category, setCategory] = useState(txn.category);
+  const [amount, setAmount] = useState(String(txn.amount));
+  const [payment, setPayment] = useState<string>(txn.payment_method);
+  const [description, setDescription] = useState(txn.description ?? "");
 
   function openDialog() {
-    setType(txn?.type ?? defaultType);
-    setDate(txn?.txn_date ?? today);
-    setCategory(txn?.category ?? "");
-    setAmount(txn ? String(txn.amount) : "");
-    setPayment(txn?.payment_method ?? "cash");
-    setDescription(txn?.description ?? "");
+    setType(txn.type);
+    setDate(txn.txn_date);
+    setCategory(txn.category);
+    setAmount(String(txn.amount));
+    setPayment(txn.payment_method);
+    setDescription(txn.description ?? "");
     setOpen(true);
   }
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const res = await saveTransaction(txn?.id ?? null, {
+      const res = await saveTransaction(txn.id, {
         txn_date: date,
         type,
         category,
@@ -61,7 +54,7 @@ export function TxnDialog({
         description,
       });
       if (res.ok) {
-        toast.success(txn ? "Entry updated" : type === "income" ? "Income added" : "Expense added");
+        toast.success("Entry updated");
         setOpen(false);
       } else {
         toast.error(res.error);
@@ -70,32 +63,21 @@ export function TxnDialog({
   }
 
   const suggestions = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const listId = `cats-${txn?.id ?? "new"}-${defaultType}`;
+  const listId = `cats-${txn.id}`;
 
   return (
     <>
-      {txn ? (
-        <Button variant="ghost" size="icon" aria-label="Edit entry" onClick={openDialog}>
-          <Pencil className="size-4" />
-        </Button>
-      ) : (
-        <Button
-          variant={defaultType === "income" ? "outline" : "default"}
-          className="h-10 flex-1 sm:flex-none"
-          onClick={openDialog}
-        >
-          {defaultType === "income" ? <Plus /> : <Minus />}
-          {defaultType === "income" ? "Add income" : "Add expense"}
-        </Button>
-      )}
+      <Button variant="ghost" size="icon" aria-label="Edit entry" onClick={openDialog}>
+        <Pencil className="size-4" />
+      </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{txn ? "Edit entry" : type === "income" ? "Add income" : "Add expense"}</DialogTitle>
+            <DialogTitle>Edit entry</DialogTitle>
           </DialogHeader>
 
-          <form id="txn-form" onSubmit={onSubmit} className="grid gap-3">
+          <form id={`txn-form-${txn.id}`} onSubmit={onSubmit} className="grid gap-3">
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="Type">
               {(["expense", "income"] as const).map((k) => (
                 <button
@@ -114,12 +96,12 @@ export function TxnDialog({
               ))}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Date" htmlFor="tdate">
-                <Input id="tdate" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
+              <Field label="Date" htmlFor={`tdate-${txn.id}`}>
+                <Input id={`tdate-${txn.id}`} type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
               </Field>
-              <Field label="Amount (Rs.)" htmlFor="tamount">
+              <Field label="Amount (Rs.)" htmlFor={`tamount-${txn.id}`}>
                 <Input
-                  id="tamount"
+                  id={`tamount-${txn.id}`}
                   type="number"
                   inputMode="decimal"
                   min="0.01"
@@ -131,9 +113,9 @@ export function TxnDialog({
                 />
               </Field>
             </div>
-            <Field label="Category" htmlFor="tcat" hint="Pick a suggestion or type your own">
+            <Field label="Category" htmlFor={`tcat-${txn.id}`} hint="Pick a suggestion or type your own">
               <Input
-                id="tcat"
+                id={`tcat-${txn.id}`}
                 list={listId}
                 required
                 value={category}
@@ -162,8 +144,8 @@ export function TxnDialog({
                 </button>
               ))}
             </div>
-            <Field label="Payment method" htmlFor="tpay">
-              <NativeSelect id="tpay" value={payment} onChange={(e) => setPayment(e.target.value)}>
+            <Field label="Payment method" htmlFor={`tpay-${txn.id}`}>
+              <NativeSelect id={`tpay-${txn.id}`} value={payment} onChange={(e) => setPayment(e.target.value)}>
                 {PAYMENT_METHODS.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
@@ -171,8 +153,8 @@ export function TxnDialog({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Description" htmlFor="tdesc">
-              <Textarea id="tdesc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Field label="Description" htmlFor={`tdesc-${txn.id}`}>
+              <Textarea id={`tdesc-${txn.id}`} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
           </form>
 
@@ -180,7 +162,7 @@ export function TxnDialog({
             <Button variant="outline" className="h-10" onClick={() => setOpen(false)} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" form="txn-form" className="h-10" disabled={pending}>
+            <Button type="submit" form={`txn-form-${txn.id}`} className="h-10" disabled={pending}>
               {pending ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
