@@ -142,21 +142,21 @@ function DataTable({ head, rows }: { head: string[]; rows: (string | number)[][]
 }
 
 /* ------------------------------------------------------------------ */
-/* Daily sales this month (single series: the title names it)          */
+/* Daily job revenue this month (single series: the title names it)    */
 /* ------------------------------------------------------------------ */
 
-export function DailySalesChart({ data, monthName }: { data: DailyPoint[]; monthName: string }) {
+export function DailyRevenueChart({ data, monthName }: { data: DailyPoint[]; monthName: string }) {
   const hasData = data.some((d) => d.revenue > 0);
-  const withSales = data.filter((d) => d.count > 0);
+  const withJobs = data.filter((d) => d.count > 0);
   return (
     <ChartCard
-      title="Daily sales"
+      title="Daily job revenue"
       description={`${monthName} · revenue per day (Rs.)`}
-      empty={hasData ? null : "No sales this month yet."}
+      empty={hasData ? null : "No jobs completed this month yet."}
       table={
         <DataTable
-          head={["Date", "Sales", "Revenue", "Gross profit"]}
-          rows={withSales.map((d) => [formatDate(d.date), d.count, money(d.revenue), money(d.profit)])}
+          head={["Date", "Jobs", "Revenue", "Gross profit"]}
+          rows={withJobs.map((d) => [formatDate(d.date), d.count, money(d.revenue), money(d.profit)])}
         />
       }
     >
@@ -177,7 +177,7 @@ export function DailySalesChart({ data, monthName }: { data: DailyPoint[]; month
                     rows={[
                       { label: "Revenue", value: money(p.revenue), color: SERIES_COLORS[0] },
                       { label: "Gross profit", value: money(p.profit) },
-                      { label: "Sales", value: String(p.count) },
+                      { label: "Jobs", value: String(p.count) },
                     ]}
                   />
                 );
@@ -207,7 +207,7 @@ export function MonthlyTrendChart({ data }: { data: TrendPoint[] }) {
     <ChartCard
       title="Last 12 months"
       description="Revenue, expenses and net profit per month (Rs.)"
-      empty={hasData ? null : "No sales or expenses in the last 12 months."}
+      empty={hasData ? null : "No jobs or expenses in the last 12 months."}
       table={
         <DataTable
           head={["Month", "Revenue", "Expenses", "Net profit"]}

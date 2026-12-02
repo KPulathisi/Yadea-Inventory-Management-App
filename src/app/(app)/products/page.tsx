@@ -18,7 +18,7 @@ export default async function ProductsPage(props: PageProps<"/products">) {
     <>
       <PageHeader
         title="Products & stock"
-        description="Bikes, spare parts and accessories"
+        description="Spare parts and accessories. Stock goes down when parts are used on completed jobs."
         actions={
           <Link href="/products/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
             <Plus /> Add products

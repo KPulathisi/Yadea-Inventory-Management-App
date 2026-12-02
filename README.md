@@ -1,25 +1,38 @@
 # Yadea Inventory
 
-Inventory, sales, income/expense tracking and daily/monthly reports for a bike & spare-parts shop.
-Mobile-first, admin-only logins (one or more admins, managed in the app by the main admin), currency LKR.
+Service & repair jobs, spare-parts inventory, income/expense tracking and daily/monthly reports for a Yadea
+service centre. Mobile-first, admin-only logins (one or more admins, managed in the app by the main admin), currency LKR.
 
 ## Features
 
-- **Products & stock**: bikes, spare parts, accessories. Each has an MRP, a **supplier discount you get when buying** (default **30%**; customers are not discounted),
-  a cost (MRP − discount, kept as a weighted average across purchases), a selling price and a low-stock alert level.
-- **Product photos**: one optional photo per product (take one with the phone camera or pick from the gallery).
-  Photos are resized in the browser (max 1200px JPEG, usually 100-300 KB) before upload and kept in a **private** bucket.
-- **Stock in (purchases)**: multi-item purchases with per-line MRP and discount %, plus "apply discount to all".
-  Adds stock and updates the average cost.
-- **Sales**: multi-item sales. Stock is deducted and revenue recorded automatically. Bikes record chassis and motor numbers.
-  Overselling is blocked. Deleting a sale returns its stock.
+- **Jobs (service & repair)**: one job card per visit with the vehicle no., model, mileage, customer name and phone.
+  A job can have a **service** (Free / Body / Full), a **repair** (description + labour fee) and **new parts**, in
+  any combination, plus a bill discount.
+  - **Warranty claims**: tick a part as warranty and it is free to the customer, but its cost is still recorded
+    and shown in reports.
+  - **Out of stock**: parts can be added even with no stock. The job is saved as open, shows **Waiting for parts**,
+    and can hold an **advance**. Enter the parts under Purchases when they arrive, then complete the job and collect
+    the balance.
+  - Stock is taken out when a job is **completed**. A completed job can be reopened (stock goes back) or deleted.
+  - Search every job by vehicle no., phone, name or job no. to see a bike's history.
+- **Settings** (any admin): service prices (defaults: Free Rs. 0, Body Rs. 1,000, Full Rs. 2,800), the default
+  supplier discount for purchases (default **20%**) and the list of bike models offered on job cards.
+- **Products & stock**: spare parts and accessories, identified by name, part no. and photo, with a price to
+  customers (default on jobs, editable per job), a low-stock alert level and the average buying cost.
+- **Product photos**: one optional photo per product. **Take photo** opens the phone's camera directly; on a computer
+  it shows a live webcam preview. Photos are resized in the browser (max 1200px JPEG, usually 100-300 KB) before
+  upload and kept in a **private** bucket.
+- **Stock in (purchases)**: multi-item purchases with per-line MRP and discount % (pre-filled from Settings), plus
+  "apply discount to all". Adds stock and updates the average cost.
 - **Income & expenses**: manual entries with categories and payment methods.
-- **Reports**: daily (pick a date) and monthly (pick a month). Shows revenue, COGS, gross profit, other income, expenses,
-  net profit and stock purchases, plus breakdowns by day, product, expense category and payment method.
-  Export to **PDF** or **CSV**.
-- **Dashboard**: today's and this month's figures, plus charts: daily sales this month (bar), revenue / expenses /
-  net profit for the last 12 months (bar), sales by category and expenses by category (donut). Every chart has a
-  **Table** button that shows the same numbers as a table. Also shows low stock and recent sales.
+- **Reports**: daily (pick a date) and monthly (pick a month). Shows service, repair and parts income, the cost of
+  parts sold, the cost of **warranty parts given free**, gross and net profit, advances received and stock
+  purchases, plus counts of **free / body / full services**, repairs and warranty claims, and breakdowns by day,
+  part, expense category and payment method. Export to **PDF** or **CSV**.
+- **Dashboard**: today's and this month's figures and service counts, open jobs, parts to order for waiting jobs,
+  low stock, plus charts: daily job revenue (bar), revenue / expenses / net profit for the last 12 months (bar),
+  revenue by type and expenses by category (donut). Every chart has a **Table** button that shows the same numbers
+  as a table.
 
 ## Tech stack (all free tiers)
 
@@ -188,8 +201,12 @@ already been deployed. The workflow applies new migrations automatically on the 
 
 - **Unit cost on purchase** = MRP × (1 − discount%)
 - **Product cost** = weighted average of stock on hand and new purchases
-- **COGS** = cost of each sold item at the moment of sale (snapshot, so later purchases don't change past reports)
-- **Gross profit** = sales revenue − COGS
+- **Job total** = service price + repair fee + parts (warranty parts are Rs. 0) − discount
+- **Parts cost** = cost of each part at the moment the job is completed (snapshot, so later purchases don't change
+  past reports). Warranty parts are counted separately as **warranty cost**.
+- **Gross profit** = job revenue − parts cost − warranty cost
 - **Net profit** = gross profit + other income − expenses
-- **Stock purchases** appear separately as cash out. They are not an expense, because their cost is counted through
-  COGS when the items sell.
+- **Revenue** is counted on the day a job is completed. In the payment-method breakdown, an **advance** counts on
+  the day it was taken and the **balance** on the completion day, so daily cash matches the drawer.
+- **Stock purchases** appear separately as cash out. They are not an expense, because their cost is counted when the
+  parts are used on jobs.

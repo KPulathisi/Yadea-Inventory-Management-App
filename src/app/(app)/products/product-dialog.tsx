@@ -28,10 +28,20 @@ import {
   type ProductForm,
 } from "./product-fields";
 
-export function ProductDialog({ product, label = "Add product" }: { product?: Product; label?: string }) {
+export function ProductDialog({
+  product,
+  label = "Add product",
+  defaultDiscount,
+}: {
+  product?: Product;
+  label?: string;
+  /** Default supplier discount from Settings, for new products. */
+  defaultDiscount?: number;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<ProductDraft>(() => newDraft(product));
+  const defaults = defaultDiscount !== undefined ? { discount_pct: String(defaultDiscount) } : undefined;
+  const [draft, setDraft] = useState<ProductDraft>(() => newDraft(product, defaults));
   const [pending, startTransition] = useTransition();
   const isEdit = Boolean(product);
   // New products: book the opening stock as a purchase so it appears under Purchases and in reports.
@@ -55,7 +65,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
 
   function onOpenChange(next: boolean) {
     if (next) {
-      setDraft(newDraft(product));
+      setDraft(newDraft(product, defaults));
       setPhotoRemoved(false);
       setRecordPurchase(true);
     }
@@ -111,7 +121,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
           <DialogHeader>
             <DialogTitle>{isEdit ? "Edit product" : "Add product"}</DialogTitle>
             <DialogDescription>
-              The discount is what your supplier gives you when you buy (default 30%). Customers pay the selling price.
+              Name, part no. and a photo are enough to identify a part. Stock comes in through Purchases.
             </DialogDescription>
           </DialogHeader>
 
@@ -145,7 +155,7 @@ export function ProductDialog({ product, label = "Add product" }: { product?: Pr
                   checked={draft.form.is_active}
                   onChange={(e) => set("is_active", e.target.checked)}
                 />
-                Active (uncheck to hide from new sales and purchases)
+                Active (uncheck to hide from new jobs and purchases)
               </label>
             )}
           </form>

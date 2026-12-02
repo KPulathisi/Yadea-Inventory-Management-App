@@ -11,9 +11,7 @@ const num = (min = 0) => z.coerce.number().min(min).finite();
 const productSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   sku: z.string().trim().max(100).optional().transform((v) => v || null),
-  category: z.enum(["bike", "spare_part", "accessory"]),
-  model: z.string().trim().max(100).optional().transform((v) => v || null),
-  color: z.string().trim().max(50).optional().transform((v) => v || null),
+  category: z.enum(["spare_part", "accessory"]),
   list_price: num(),
   discount_pct: num().max(100, "Discount must be 0–100"),
   cost_price: num(),

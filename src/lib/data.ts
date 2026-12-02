@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Product, Purchase, Sale, Transaction } from "./types";
+import { DEFAULT_DISCOUNT_PCT } from "./constants";
+import { isRepairJob, isWarrantyJob } from "./job-model";
+import type { BikeModel, Job, Product, Purchase, ServiceType, ShopSettings, Transaction } from "./types";
 
 const PAGE = 1000;
 
@@ -18,8 +20,8 @@ async function fetchAll<T>(
   return out;
 }
 
-const SALE_SELECT =
-  "id, sale_date, customer_name, customer_phone, payment_method, note, discount, total, total_cost, created_at, sale_items(id, product_id, quantity, unit_price, unit_cost, line_total, discount, chassis_no, motor_no, products(name, sku, category))";
+const JOB_SELECT =
+  "*, job_parts(id, product_id, quantity, unit_price, unit_cost, line_total, is_warranty, products(name, sku, category, image_path, quantity, selling_price))";
 
 const PURCHASE_SELECT =
   "id, purchase_date, supplier, invoice_no, note, total_cost, created_at, purchase_items(id, product_id, quantity, list_price, discount_pct, unit_cost, line_total, products(name, sku, category))";
@@ -30,17 +32,100 @@ export function getProducts(supabase: SupabaseClient) {
   );
 }
 
-export function getSales(supabase: SupabaseClient, from: string, to: string) {
-  return fetchAll<Sale>((a, b) =>
+export async function getSettings(supabase: SupabaseClient): Promise<ShopSettings> {
+  const [settings, services, models] = await Promise.all([
+    supabase.from("settings").select("purchase_discount_pct").maybeSingle(),
+    supabase.from("service_types").select("code, name, price, sort").order("sort"),
+    supabase.from("bike_models").select("id, name").order("name"),
+  ]);
+  const error = settings.error ?? services.error ?? models.error;
+  if (error) throw new Error(error.message);
+  return {
+    purchaseDiscountPct: Number(settings.data?.purchase_discount_pct ?? DEFAULT_DISCOUNT_PCT),
+    services: (services.data ?? []).map((s) => ({ ...s, price: Number(s.price) })) as ServiceType[],
+    bikeModels: (models.data ?? []) as BikeModel[],
+  };
+}
+
+/** Jobs completed between two dates (inclusive), newest first. */
+export function getCompletedJobs(supabase: SupabaseClient, from: string, to: string) {
+  return fetchAll<Job>((a, b) =>
     supabase
-      .from("sales")
-      .select(SALE_SELECT)
-      .gte("sale_date", from)
-      .lte("sale_date", to)
-      .order("sale_date", { ascending: false })
-      .order("created_at", { ascending: false })
+      .from("jobs")
+      .select(JOB_SELECT)
+      .eq("status", "completed")
+      .gte("completed_date", from)
+      .lte("completed_date", to)
+      .order("completed_date", { ascending: false })
+      .order("job_no", { ascending: false })
       .range(a, b)
-      .overrideTypes<Sale[], { merge: false }>(),
+      .overrideTypes<Job[], { merge: false }>(),
+  );
+}
+
+/** Every job that is not completed yet, oldest first (they have waited longest). */
+export function getOpenJobs(supabase: SupabaseClient) {
+  return fetchAll<Job>((a, b) =>
+    supabase
+      .from("jobs")
+      .select(JOB_SELECT)
+      .eq("status", "open")
+      .order("job_date")
+      .order("job_no")
+      .range(a, b)
+      .overrideTypes<Job[], { merge: false }>(),
+  );
+}
+
+export async function getJob(supabase: SupabaseClient, id: string) {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(JOB_SELECT)
+    .eq("id", id)
+    .maybeSingle()
+    .overrideTypes<Job, { merge: false }>();
+  if (error) throw new Error(error.message);
+  return data as Job | null;
+}
+
+/** Search all jobs by vehicle no., phone, customer name or job no. (latest 50). */
+export async function searchJobs(supabase: SupabaseClient, query: string) {
+  // Keep only characters that can't break PostgREST's filter syntax.
+  const q = query.replace(/[^\p{L}\p{N} \-+]/gu, " ").trim().slice(0, 50);
+  if (!q) return [];
+  const like = `*${q.replace(/\s+/g, "*")}*`; // * is PostgREST's wildcard
+  const filters = [`vehicle_no.ilike.${like}`, `customer_phone.ilike.${like}`, `customer_name.ilike.${like}`];
+  // "#12" arrives here as "12" (the # was stripped above)
+  if (/^\d{1,9}$/.test(q)) filters.push(`job_no.eq.${q}`);
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(JOB_SELECT)
+    .or(filters.join(","))
+    .order("job_date", { ascending: false })
+    .order("job_no", { ascending: false })
+    .limit(50)
+    .overrideTypes<Job[], { merge: false }>();
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Job[];
+}
+
+export type Advance = Pick<
+  Job,
+  "id" | "job_no" | "advance" | "advance_method" | "advance_date" | "customer_name" | "vehicle_no" | "status"
+>;
+
+/** Advances taken between two dates (on any job, open or completed). */
+export function getAdvances(supabase: SupabaseClient, from: string, to: string) {
+  return fetchAll<Advance>((a, b) =>
+    supabase
+      .from("jobs")
+      .select("id, job_no, advance, advance_method, advance_date, customer_name, vehicle_no, status")
+      .gt("advance", 0)
+      .gte("advance_date", from)
+      .lte("advance_date", to)
+      .order("advance_date")
+      .order("job_no")
+      .range(a, b),
   );
 }
 
@@ -72,45 +157,70 @@ export function getTransactions(supabase: SupabaseClient, from: string, to: stri
 }
 
 export type Summary = {
-  salesRevenue: number;
-  salesCount: number;
-  itemsSold: number;
-  cogs: number;
+  jobsCount: number;
+  freeServices: number;
+  bodyServices: number;
+  fullServices: number;
+  repairs: number;
+  warrantyJobs: number;
+  serviceIncome: number;
+  repairIncome: number;
+  partsIncome: number;
+  discounts: number;
+  /** What customers paid for completed jobs (after discounts). */
+  revenue: number;
+  /** Cost of the parts customers paid for. */
+  partsCost: number;
+  /** Cost of the parts given free under warranty. */
+  warrantyCost: number;
   grossProfit: number;
   otherIncome: number;
   expenses: number;
   netProfit: number;
   purchases: number;
-  totalIncome: number;
+  advancesReceived: number;
 };
 
 const sum = <T,>(rows: T[], pick: (r: T) => number) =>
   Math.round(rows.reduce((acc, r) => acc + Number(pick(r) || 0), 0) * 100) / 100;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function summarize(sales: Sale[], txns: Transaction[], purchases: Purchase[]): Summary {
-  const salesRevenue = sum(sales, (s) => s.total);
-  const cogs = sum(sales, (s) => s.total_cost);
+export function summarize(jobs: Job[], txns: Transaction[], purchases: Purchase[], advances: Advance[]): Summary {
+  const revenue = sum(jobs, (j) => j.total);
+  const partsCost = sum(jobs, (j) => j.parts_cost);
+  const warrantyCost = sum(jobs, (j) => j.warranty_cost);
   const otherIncome = sum(txns.filter((t) => t.type === "income"), (t) => t.amount);
   const expenses = sum(txns.filter((t) => t.type === "expense"), (t) => t.amount);
-  const grossProfit = Math.round((salesRevenue - cogs) * 100) / 100;
+  const grossProfit = r2(revenue - partsCost - warrantyCost);
+  const count = (code: string) => jobs.filter((j) => j.service_code === code).length;
   return {
-    salesRevenue,
-    salesCount: sales.length,
-    itemsSold: sales.reduce((n, s) => n + s.sale_items.reduce((m, i) => m + i.quantity, 0), 0),
-    cogs,
+    jobsCount: jobs.length,
+    freeServices: count("free"),
+    bodyServices: count("body"),
+    fullServices: count("full"),
+    repairs: jobs.filter(isRepairJob).length,
+    warrantyJobs: jobs.filter(isWarrantyJob).length,
+    serviceIncome: sum(jobs, (j) => j.service_fee),
+    repairIncome: sum(jobs, (j) => j.repair_fee),
+    partsIncome: sum(jobs, (j) => j.parts_total),
+    discounts: sum(jobs, (j) => j.discount),
+    revenue,
+    partsCost,
+    warrantyCost,
     grossProfit,
     otherIncome,
     expenses,
-    netProfit: Math.round((grossProfit + otherIncome - expenses) * 100) / 100,
+    netProfit: r2(grossProfit + otherIncome - expenses),
     purchases: sum(purchases, (p) => p.total_cost),
-    totalIncome: Math.round((salesRevenue + otherIncome) * 100) / 100,
+    advancesReceived: sum(advances, (a) => a.advance),
   };
 }
 
 export type ReportData = {
   from: string;
   to: string;
-  sales: Sale[];
+  jobs: Job[];
+  advances: Advance[];
   purchases: Purchase[];
   transactions: Transaction[];
   summary: Summary;
@@ -121,24 +231,34 @@ export async function getReportData(
   from: string,
   to: string,
 ): Promise<ReportData> {
-  const [sales, purchases, transactions] = await Promise.all([
-    getSales(supabase, from, to),
+  const [jobs, advances, purchases, transactions] = await Promise.all([
+    getCompletedJobs(supabase, from, to),
+    getAdvances(supabase, from, to),
     getPurchases(supabase, from, to),
     getTransactions(supabase, from, to),
   ]);
-  return { from, to, sales, purchases, transactions, summary: summarize(sales, transactions, purchases) };
+  return {
+    from,
+    to,
+    jobs,
+    advances,
+    purchases,
+    transactions,
+    summary: summarize(jobs, transactions, purchases, advances),
+  };
 }
 
-/** Lightweight rows (no line items) for the dashboard's 12-month trend chart. */
+/** Lightweight rows (no parts) for the dashboard's 12-month trend chart. */
 export async function getTrendRows(supabase: SupabaseClient, from: string, to: string) {
-  const [sales, transactions] = await Promise.all([
-    fetchAll<{ sale_date: string; total: number; total_cost: number }>((a, b) =>
+  const [jobs, transactions] = await Promise.all([
+    fetchAll<{ completed_date: string; total: number; parts_cost: number; warranty_cost: number }>((a, b) =>
       supabase
-        .from("sales")
-        .select("sale_date, total, total_cost")
-        .gte("sale_date", from)
-        .lte("sale_date", to)
-        .order("sale_date")
+        .from("jobs")
+        .select("completed_date, total, parts_cost, warranty_cost")
+        .eq("status", "completed")
+        .gte("completed_date", from)
+        .lte("completed_date", to)
+        .order("completed_date")
         .range(a, b),
     ),
     fetchAll<{ txn_date: string; type: "income" | "expense"; amount: number }>((a, b) =>
@@ -151,5 +271,5 @@ export async function getTrendRows(supabase: SupabaseClient, from: string, to: s
         .range(a, b),
     ),
   ]);
-  return { sales, transactions };
+  return { jobs, transactions };
 }

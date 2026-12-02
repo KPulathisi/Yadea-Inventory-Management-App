@@ -68,7 +68,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
     <>
       <PageHeader
         title="Income & expenses"
-        description="Add other income and shop expenses here. Stock purchases are listed as money out; profit counts their cost when the items are sold (see Reports)."
+        description="Add other income and shop expenses here. Service and repair income comes from Jobs. Stock purchases are listed as money out; profit counts their cost when the parts are used on jobs (see Reports)."
         actions={
           <>
             <MonthFilter value={month} />

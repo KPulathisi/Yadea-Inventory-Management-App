@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Camera, ImagePlus, Trash2 } from "lucide-react";
+import { CameraDialog, prefersNativeCamera } from "@/components/app/camera-capture";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,8 +18,6 @@ export type ProductForm = {
   name: string;
   sku: string;
   category: string;
-  model: string;
-  color: string;
   list_price: string;
   discount_pct: string;
   cost_price: string;
@@ -37,8 +36,6 @@ export function newDraft(p?: Product, defaults?: Partial<ProductForm>): ProductD
       name: p?.name ?? "",
       sku: p?.sku ?? "",
       category: p?.category ?? defaults?.category ?? "spare_part",
-      model: p?.model ?? "",
-      color: p?.color ?? "",
       list_price: p ? String(p.list_price) : "",
       discount_pct: p ? String(p.discount_pct) : (defaults?.discount_pct ?? String(DEFAULT_DISCOUNT_PCT)),
       cost_price: p ? String(p.cost_price) : "",
@@ -69,7 +66,7 @@ export function editDraft<K extends keyof ProductForm>(d: ProductDraft, key: K, 
 export function toProductInput(form: ProductForm): ProductInput {
   return {
     ...form,
-    category: form.category as "bike",
+    category: form.category as "spare_part",
     cost_price: form.cost_price || "0",
     selling_price: form.selling_price || "0",
     list_price: form.list_price || "0",
@@ -102,9 +99,12 @@ export function ProductFields({
           required
           value={form.name}
           onChange={(e) => onChange("name", e.target.value)}
-          placeholder="e.g. Yadea G5 / Brake pad set"
+          placeholder="e.g. Brake pad set (front)"
           className="h-10"
         />
+      </Field>
+      <Field label="Part no. / SKU" htmlFor={id("sku")}>
+        <Input id={id("sku")} value={form.sku} onChange={(e) => onChange("sku", e.target.value)} className="h-10" />
       </Field>
       <Field label="Category *" htmlFor={id("category")}>
         <NativeSelect id={id("category")} value={form.category} onChange={(e) => onChange("category", e.target.value)}>
@@ -115,61 +115,14 @@ export function ProductFields({
           ))}
         </NativeSelect>
       </Field>
-      <Field label="SKU / part no." htmlFor={id("sku")}>
-        <Input id={id("sku")} value={form.sku} onChange={(e) => onChange("sku", e.target.value)} className="h-10" />
-      </Field>
-      <Field label="Model" htmlFor={id("model")}>
-        <Input id={id("model")} value={form.model} onChange={(e) => onChange("model", e.target.value)} className="h-10" />
-      </Field>
-      <Field label="Color" htmlFor={id("color")}>
-        <Input id={id("color")} value={form.color} onChange={(e) => onChange("color", e.target.value)} className="h-10" />
-      </Field>
-
-      <Field label="List price / MRP (Rs.)" htmlFor={id("list_price")}>
-        <Input
-          id={id("list_price")}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.01"
-          value={form.list_price}
-          onChange={(e) => onChange("list_price", e.target.value)}
-          className="h-10"
-        />
-      </Field>
-      <Field label="Supplier discount when buying (%)" htmlFor={id("discount_pct")}>
-        <Input
-          id={id("discount_pct")}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          max="100"
-          step="0.01"
-          value={form.discount_pct}
-          onChange={(e) => onChange("discount_pct", e.target.value)}
-          className="h-10"
-        />
-      </Field>
       <Field
-        label="Buying cost (Rs.)"
-        htmlFor={id("cost_price")}
-        hint={isEdit ? "Average cost. Updated automatically by purchases." : "Auto: MRP − discount"}
-      >
-        <Input
-          id={id("cost_price")}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.01"
-          value={form.cost_price}
-          onChange={(e) => onChange("cost_price", e.target.value)}
-          className="h-10"
-        />
-      </Field>
-      <Field
-        label="Selling price to customers (Rs.)"
+        label="Price to customers (Rs.)"
         htmlFor={id("selling_price")}
-        hint={`No discount applied. Profit per unit: ${money(margin)}`}
+        hint={
+          Number(form.cost_price) > 0
+            ? `Default on jobs (can be changed per job). Profit per unit: ${money(margin)}`
+            : "Default on jobs (can be changed per job)"
+        }
       >
         <Input
           id={id("selling_price")}
@@ -179,23 +132,6 @@ export function ProductFields({
           step="0.01"
           value={form.selling_price}
           onChange={(e) => onChange("selling_price", e.target.value)}
-          className="h-10"
-        />
-      </Field>
-
-      <Field
-        label={isEdit ? "Quantity in stock" : "Opening stock"}
-        htmlFor={id("quantity")}
-        hint={isEdit ? "Change only to correct a stock count. Use Stock in for new stock." : "Units you have now"}
-      >
-        <Input
-          id={id("quantity")}
-          type="number"
-          inputMode="numeric"
-          min="0"
-          step="1"
-          value={form.quantity}
-          onChange={(e) => onChange("quantity", e.target.value)}
           className="h-10"
         />
       </Field>
@@ -211,6 +147,70 @@ export function ProductFields({
           className="h-10"
         />
       </Field>
+
+      <div className="grid gap-4 rounded-lg border border-dashed p-3 sm:col-span-2 sm:grid-cols-2">
+        <p className="text-sm font-medium sm:col-span-2">
+          {isEdit ? "Stock & cost" : "Opening stock (optional)"}
+          <span className="block text-xs font-normal text-muted-foreground">
+            {isEdit
+              ? "New stock comes in through Purchases. Change these only to correct a count."
+              : "Leave at 0 and use Purchases (stock in) when the parts arrive."}
+          </span>
+        </p>
+        <Field label={isEdit ? "Quantity in stock" : "Units you have now"} htmlFor={id("quantity")}>
+          <Input
+            id={id("quantity")}
+            type="number"
+            inputMode="numeric"
+            min="0"
+            step="1"
+            value={form.quantity}
+            onChange={(e) => onChange("quantity", e.target.value)}
+            className="h-10"
+          />
+        </Field>
+        <Field label="MRP (Rs.)" htmlFor={id("list_price")}>
+          <Input
+            id={id("list_price")}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            value={form.list_price}
+            onChange={(e) => onChange("list_price", e.target.value)}
+            className="h-10"
+          />
+        </Field>
+        <Field label="Supplier discount (%)" htmlFor={id("discount_pct")}>
+          <Input
+            id={id("discount_pct")}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max="100"
+            step="0.01"
+            value={form.discount_pct}
+            onChange={(e) => onChange("discount_pct", e.target.value)}
+            className="h-10"
+          />
+        </Field>
+        <Field
+          label="Buying cost (Rs.)"
+          htmlFor={id("cost_price")}
+          hint={isEdit ? "Average cost. Updated automatically by purchases." : "Auto: MRP − discount"}
+        >
+          <Input
+            id={id("cost_price")}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            value={form.cost_price}
+            onChange={(e) => onChange("cost_price", e.target.value)}
+            className="h-10"
+          />
+        </Field>
+      </div>
     </div>
   );
 }
@@ -250,7 +250,7 @@ export function RecordPurchaseToggle({
 
 export type PickedPhoto = { blob: Blob; preview: string };
 
-/** Photo preview with Add/Change/Remove. Photos are compressed in the browser before upload. */
+/** Photo preview with Take photo / Choose / Remove. Photos are compressed in the browser before upload. */
 export function PhotoPicker({
   previewSrc,
   onPicked,
@@ -267,12 +267,11 @@ export function PhotoPicker({
   size?: "sm" | "lg";
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
   const [compressing, setCompressing] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
-  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow picking the same file again
-    if (!file) return;
+  async function handlePhoto(file: File) {
     setCompressing(true);
     onBusyChange?.(true);
     try {
@@ -284,6 +283,18 @@ export function PhotoPicker({
       setCompressing(false);
       onBusyChange?.(false);
     }
+  }
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow picking the same file again
+    if (file) void handlePhoto(file);
+  }
+
+  function takePhoto() {
+    // Phones/tablets open their built-in camera app; computers get a live webcam preview.
+    if (prefersNativeCamera()) cameraInput.current?.click();
+    else setCameraOpen(true);
   }
 
   const busy = compressing || disabled;
@@ -304,15 +315,27 @@ export function PhotoPicker({
       </div>
       <div className="grid gap-2">
         <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={onPick} />
+        <input
+          ref={cameraInput}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={onPick}
+        />
         <div className="flex flex-wrap gap-1">
+          <Button type="button" variant="outline" className="h-10" disabled={busy} onClick={takePhoto}>
+            <Camera /> {compressing ? "Processing…" : previewSrc ? "Retake" : "Take photo"}
+          </Button>
           <Button
             type="button"
             variant="outline"
             className="h-10"
             disabled={busy}
             onClick={() => fileInput.current?.click()}
+            aria-label={previewSrc ? "Choose another photo" : "Choose a photo"}
           >
-            <ImagePlus /> {compressing ? "Processing…" : previewSrc ? "Change photo" : "Add photo"}
+            <ImagePlus /> <span className="hidden sm:inline">{previewSrc ? "Change" : "Choose"}</span>
           </Button>
           {previewSrc && (
             <Button
@@ -321,13 +344,20 @@ export function PhotoPicker({
               className="h-10 text-muted-foreground"
               disabled={busy}
               onClick={onRemove}
+              aria-label="Remove photo"
             >
-              <Trash2 /> Remove
+              <Trash2 />
             </Button>
           )}
         </div>
         <p className="text-xs text-muted-foreground">Optional. Resized automatically before upload.</p>
       </div>
+      <CameraDialog
+        open={cameraOpen}
+        onOpenChange={setCameraOpen}
+        onCapture={(file) => void handlePhoto(file)}
+        onChooseFile={() => fileInput.current?.click()}
+      />
     </div>
   );
 }

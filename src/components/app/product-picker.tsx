@@ -28,7 +28,7 @@ export function ProductPicker({
     const q = query.trim().toLowerCase();
     const list = q
       ? products.filter((p) =>
-          [p.name, p.sku, p.model, p.color].some((v) => v?.toLowerCase().includes(q)),
+          [p.name, p.sku].some((v) => v?.toLowerCase().includes(q)),
         )
       : products;
     return list.slice(0, 30);
@@ -78,7 +78,7 @@ export function ProductPicker({
                     <span className="block truncate text-sm font-medium">{p.name}</span>
                     <span className="block text-xs text-muted-foreground">
                       {categoryLabel(p.category)}
-                      {p.sku && ` · ${p.sku}`} · {p.quantity} in stock
+                      {p.sku && ` · ${p.sku}`} · {p.quantity > 0 ? `${p.quantity} in stock` : "out of stock"}
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1 text-sm tabular-nums">

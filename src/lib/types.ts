@@ -1,15 +1,18 @@
-import type { Category, PaymentMethod } from "./constants";
+import type { Category, PaymentMethod, ServiceCode } from "./constants";
 
 export type Product = {
   id: string;
   name: string;
+  /** Part number / SKU */
   sku: string | null;
   category: Category;
-  model: string | null;
-  color: string | null;
+  /** MRP at the last purchase (the default for the next purchase). */
   list_price: number;
+  /** Supplier discount at the last purchase. */
   discount_pct: number;
+  /** Weighted average buying cost, maintained by purchases. */
   cost_price: number;
+  /** What customers pay for the part on a job (editable per job). */
   selling_price: number;
   quantity: number;
   reorder_level: number;
@@ -19,33 +22,63 @@ export type Product = {
   created_at: string;
 };
 
-export type SaleItem = {
+export type ServiceType = {
+  code: ServiceCode;
+  name: string;
+  price: number;
+  sort: number;
+};
+
+export type BikeModel = { id: string; name: string };
+
+export type ShopSettings = {
+  purchaseDiscountPct: number;
+  services: ServiceType[];
+  bikeModels: BikeModel[];
+};
+
+export type JobPart = {
   id: string;
   product_id: string;
   quantity: number;
   unit_price: number;
+  /** Buying cost per unit, snapshotted when the job is completed (0 while open). */
   unit_cost: number;
   line_total: number;
-  /** This line's share of the bill discount (line_total is already after it). */
-  discount: number;
-  chassis_no: string | null;
-  motor_no: string | null;
-  products: { name: string; sku: string | null; category: Category } | null;
+  /** Given free under warranty: the customer pays nothing, the cost is ours. */
+  is_warranty: boolean;
+  products: Pick<Product, "name" | "sku" | "category" | "image_path" | "quantity" | "selling_price"> | null;
 };
 
-export type Sale = {
+export type JobStatus = "open" | "completed";
+
+export type Job = {
   id: string;
-  sale_date: string;
+  job_no: number;
+  job_date: string;
+  status: JobStatus;
+  completed_date: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  vehicle_no: string | null;
+  bike_model: string | null;
+  mileage: number | null;
+  service_code: ServiceCode | null;
+  service_fee: number;
+  repair_description: string | null;
+  repair_fee: number;
+  discount: number;
+  parts_total: number;
+  parts_cost: number;
+  warranty_cost: number;
+  total: number;
+  advance: number;
+  advance_method: PaymentMethod | null;
+  advance_date: string | null;
   payment_method: PaymentMethod;
   note: string | null;
-  /** Bill discount in Rs. (total is already after it). */
-  discount: number;
-  total: number;
-  total_cost: number;
   created_at: string;
-  sale_items: SaleItem[];
+  job_parts: JobPart[];
 };
 
 export type PurchaseItem = {

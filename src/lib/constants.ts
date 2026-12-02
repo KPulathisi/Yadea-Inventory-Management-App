@@ -1,6 +1,7 @@
 export const SHOP_NAME = process.env.NEXT_PUBLIC_SHOP_NAME || "Yadea Inventory";
 export const TIME_ZONE = "Asia/Colombo";
-export const DEFAULT_DISCOUNT_PCT = 30;
+/** Fallback only: the real default supplier discount lives in Settings. */
+export const DEFAULT_DISCOUNT_PCT = 20;
 
 /** Private Supabase Storage bucket for product photos (see migration 20261201000000). */
 export const PRODUCT_IMAGE_BUCKET = "product-images";
@@ -14,7 +15,6 @@ export function productImageUrl(path: string | null | undefined) {
 }
 
 export const CATEGORIES = [
-  { value: "bike", label: "Bike" },
   { value: "spare_part", label: "Spare part" },
   { value: "accessory", label: "Accessory" },
 ] as const;
@@ -29,8 +29,8 @@ export const PAYMENT_METHODS = [
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]["value"];
 
+/** Services and repairs are recorded as jobs; these are for anything else. */
 export const INCOME_CATEGORIES = [
-  "Service / repair",
   "Registration fees",
   "Commission",
   "Other income",
@@ -49,6 +49,9 @@ export const EXPENSE_CATEGORIES = [
   "Taxes",
   "Other expense",
 ];
+
+export const SERVICE_CODES = ["free", "body", "full"] as const;
+export type ServiceCode = (typeof SERVICE_CODES)[number];
 
 export function categoryLabel(value: string) {
   return CATEGORIES.find((c) => c.value === value)?.label ?? value;

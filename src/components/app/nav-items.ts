@@ -1,7 +1,8 @@
 import {
+  ClipboardList,
   LayoutDashboard,
   Package,
-  ShoppingCart,
+  Settings,
   Truck,
   Wallet,
   FileBarChart,
@@ -21,11 +22,12 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", short: "Home", icon: LayoutDashboard, mobileTab: true },
-  { href: "/sales", label: "Sales", short: "Sales", icon: ShoppingCart, mobileTab: true },
+  { href: "/jobs", label: "Jobs (service & repair)", short: "Jobs", icon: ClipboardList, mobileTab: true },
   { href: "/products", label: "Products & stock", short: "Stock", icon: Package, mobileTab: true },
   { href: "/purchases", label: "Purchases (stock in)", short: "Purchases", icon: Truck, mobileTab: false },
   { href: "/finance", label: "Income & expenses", short: "Money", icon: Wallet, mobileTab: true },
   { href: "/reports", label: "Reports", short: "Reports", icon: FileBarChart, mobileTab: true },
+  { href: "/settings", label: "Settings", short: "Settings", icon: Settings, mobileTab: false },
   { href: "/admins", label: "Admins", short: "Admins", icon: UserCog, mobileTab: false, mainAdminOnly: true },
 ];
 

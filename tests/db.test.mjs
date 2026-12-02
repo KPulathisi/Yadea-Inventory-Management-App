@@ -66,95 +66,116 @@ const q = async (sql) => (await db.query(sql)).rows;
 
 // --- Admin flow --------------------------------------------------------
 await asUser("owner@shop.lk", async () => {
-  const [bike] = await q(`insert into products(name, category, list_price, selling_price, quantity, cost_price)
-    values ('Yadea G5', 'bike', 500000, 500000, 0, 0) returning id`);
+  // Settings defaults
+  const services = await q(`select code, price from service_types order by sort`);
+  const svc = services.map((r) => `${r.code}:${Number(r.price)}`).join();
+  ok(svc === "free:0,body:1000,full:2800", `default service prices ${svc}`);
+  const [st] = await q(`select purchase_discount_pct from settings`);
+  ok(Number(st.purchase_discount_pct) === 20, "default purchase discount is 20%");
+  await q(`insert into bike_models(name) values ('Yadea G5')`);
+  await expectError(`insert into bike_models(name) values (' yadea g5 ')`, /duplicate key/, "bike model names are unique (case-insensitive)");
+  await expectError(`insert into products(name, category) values ('Bike', 'bike')`, /check/, "bikes are no longer a product category");
+
+  const [tyre] = await q(`insert into products(name, category, list_price, selling_price, quantity, cost_price)
+    values ('Rear tyre', 'spare_part', 6000, 6000, 0, 0) returning id`);
   const [pad] = await q(`insert into products(name, category, sku, list_price, selling_price, quantity, cost_price)
     values ('Brake pad', 'spare_part', 'BP-1', 2000, 2000, 10, 1400) returning id`);
   const [d] = await q(`select discount_pct from products where id='${pad.id}'`);
-  ok(Number(d.discount_pct) === 30, "default discount is 30%");
+  ok(Number(d.discount_pct) === 20, "new products default to a 20% discount");
 
-  // Purchase: 2 bikes at 30% (default), 10 pads at 25%
+  // Purchase: 2 tyres at the default discount (from Settings), 10 pads at 25%
+  await q(`update settings set purchase_discount_pct = 30`);
   const [{ create_purchase: pid }] = await q(`select create_purchase(
     '{"purchase_date":"2026-11-30","supplier":"Yadea Lanka","invoice_no":"INV-1"}',
-    '[{"product_id":"${bike.id}","quantity":2,"list_price":500000},
+    '[{"product_id":"${tyre.id}","quantity":2,"list_price":6000},
       {"product_id":"${pad.id}","quantity":10,"list_price":2000,"discount_pct":25}]')`);
+  await q(`update settings set purchase_discount_pct = 20`);
   const [p] = await q(`select total_cost from purchases where id='${pid}'`);
-  ok(Number(p.total_cost) === 2 * 350000 + 10 * 1500, `purchase total = ${p.total_cost} (expect 715000)`);
-  const [b1] = await q(`select quantity, cost_price from products where id='${bike.id}'`);
-  ok(b1.quantity === 2 && Number(b1.cost_price) === 350000, `bike stock 2 @ 350000 -> ${b1.quantity} @ ${b1.cost_price}`);
+  ok(Number(p.total_cost) === 2 * 4200 + 10 * 1500, `purchase uses the Settings discount: total ${p.total_cost} (expect 23400)`);
   const [p1] = await q(`select quantity, cost_price from products where id='${pad.id}'`);
   ok(p1.quantity === 20 && Number(p1.cost_price) === 1450, `pad weighted avg (10@1400 + 10@1500) = 1450 -> ${p1.cost_price}`);
 
-  // Sale
-  const [{ create_sale: sid }] = await q(`select create_sale(
-    '{"sale_date":"2026-11-30","customer_name":"Kamal","payment_method":"cash"}',
-    '[{"product_id":"${bike.id}","quantity":1,"unit_price":480000,"chassis_no":"CH123","motor_no":"MO456"},
-      {"product_id":"${pad.id}","quantity":3,"unit_price":2000}]')`);
-  const [s] = await q(`select total, total_cost from sales where id='${sid}'`);
-  ok(Number(s.total) === 486000, `sale total = ${s.total} (expect 486000)`);
-  ok(Number(s.total_cost) === 350000 + 3 * 1450, `sale cost = ${s.total_cost} (expect 354350)`);
-  const [b2] = await q(`select quantity from products where id='${bike.id}'`);
-  ok(b2.quantity === 1, `bike stock after sale = ${b2.quantity}`);
-  const [it] = await q(`select chassis_no, motor_no from sale_items where sale_id='${sid}' and chassis_no is not null`);
-  ok(it.chassis_no === "CH123" && it.motor_no === "MO456", "chassis/motor numbers stored");
-
-  // Overselling is blocked and rolls back the whole sale
-  const before = (await q(`select count(*)::int n from sales`))[0].n;
-  await expectError(
-    `select create_sale('{"sale_date":"2026-11-30"}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":1},{"product_id":"${bike.id}","quantity":5,"unit_price":1}]')`,
-    /Not enough stock/,
-    "overselling raises",
-  );
-  const after = (await q(`select count(*)::int n from sales`))[0].n;
+  // Full service + repair + parts, completed straight away
+  const [{ save_job: j1 }] = await q(`select save_job(
+    '{"job_date":"2026-11-30","customer_name":"Kamal","vehicle_no":" bcd-1234 ","bike_model":"Yadea G5","mileage":"5400",
+      "service_code":"full","repair_description":"Brake job","repair_fee":1500,"discount":300,"payment_method":"card",
+      "completed_date":"2026-11-30"}',
+    '[{"product_id":"${pad.id}","quantity":2,"unit_price":2000}]', true)`);
+  const [job1] = await q(`select * from jobs where id='${j1}'`);
+  ok(job1.status === "completed" && job1.vehicle_no === "BCD-1234", `job completed, vehicle no normalised (${job1.vehicle_no})`);
+  ok(Number(job1.service_fee) === 2800, `service fee comes from Settings (${job1.service_fee})`);
+  ok(Number(job1.total) === 2800 + 1500 + 4000 - 300, `job total = ${job1.total} (expect 8000)`);
+  ok(Number(job1.parts_cost) === 2900 && Number(job1.warranty_cost) === 0, `parts cost ${job1.parts_cost} (expect 2900)`);
   const [p2] = await q(`select quantity from products where id='${pad.id}'`);
-  ok(before === after && p2.quantity === 17, `failed sale fully rolled back (sales ${after}, pad stock ${p2.quantity})`);
+  ok(p2.quantity === 18, `completing deducts stock (pad ${p2.quantity})`);
+  await expectError(`select save_job('{"id":"${j1}","service_code":"body"}', '[]')`, /already completed/, "completed job cannot be edited");
 
-  await expectError(`select create_sale('{}', '[]')`, /at least one item/, "empty sale rejected");
+  // Free service alone: total 0, still counted
+  const [{ save_job: j2 }] = await q(`select save_job('{"service_code":"free","vehicle_no":"ABC-1"}', '[]', true)`);
+  const [job2] = await q(`select total, service_code, status from jobs where id='${j2}'`);
+  ok(Number(job2.total) === 0 && job2.service_code === "free" && job2.status === "completed", "free service job is completed at Rs. 0");
 
-  // Deleting a purchase whose stock was sold is blocked
-  await expectError(`select delete_purchase('${pid}')`, /already been sold/, "delete purchase with sold stock blocked");
-
-  // Delete sale returns stock
-  await q(`select delete_sale('${sid}')`);
-  const [b3] = await q(`select quantity from products where id='${bike.id}'`);
+  // Warranty: part is free to the customer, its cost is recorded
+  const [{ save_job: j3 }] = await q(`select save_job('{"repair_description":"Warranty brake"}',
+    '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000,"is_warranty":true},
+      {"product_id":"${pad.id}","quantity":1,"unit_price":2000}]', true)`);
+  const [job3] = await q(`select total, parts_total, parts_cost, warranty_cost from jobs where id='${j3}'`);
+  ok(Number(job3.parts_total) === 2000 && Number(job3.total) === 2000, `warranty line is free (parts total ${job3.parts_total})`);
+  ok(Number(job3.warranty_cost) === 1450 && Number(job3.parts_cost) === 1450, `warranty cost ${job3.warranty_cost}, parts cost ${job3.parts_cost}`);
   const [p3] = await q(`select quantity from products where id='${pad.id}'`);
-  ok(b3.quantity === 2 && p3.quantity === 20, `delete sale restores stock (bike ${b3.quantity}, pad ${p3.quantity})`);
+  ok(p3.quantity === 16, `warranty and paid lines of the same part both deduct stock (pad ${p3.quantity})`);
 
-  // Bill discount is shared across the lines; line totals still add up to the sale total
-  const [{ create_sale: dsid }] = await q(`select create_sale(
-    '{"sale_date":"2026-11-30","payment_method":"cash","discount":1000}',
-    '[{"product_id":"${bike.id}","quantity":1,"unit_price":480000},
-      {"product_id":"${pad.id}","quantity":3,"unit_price":2000}]')`);
-  const [ds] = await q(`select total, discount from sales where id='${dsid}'`);
-  ok(Number(ds.total) === 485000 && Number(ds.discount) === 1000, `discounted sale total = ${ds.total}, discount ${ds.discount}`);
-  const [dl] = await q(`select sum(line_total) lt, sum(discount) d from sale_items where sale_id='${dsid}'`);
-  ok(Number(dl.lt) === 485000 && Number(dl.d) === 1000, `line totals ${dl.lt} / line discounts ${dl.d} match the bill`);
-  const [padLine] = await q(`select discount, line_total from sale_items where sale_id='${dsid}' and product_id='${pad.id}'`);
-  ok(Number(padLine.discount) === 12.35 && Number(padLine.line_total) === 5987.65, `pad line gets its share (${padLine.discount})`);
+  // Out of stock: open job with an advance, waits for the part
+  const [{ save_job: j4 }] = await q(`select save_job(
+    '{"customer_name":"Nimal","repair_description":"Puncture, new tyre","repair_fee":500,"advance":3000,"advance_method":"cash"}',
+    '[{"product_id":"${tyre.id}","quantity":3,"unit_price":6000}]')`);
+  const [job4] = await q(`select status, advance, advance_date is not null as dated, total from jobs where id='${j4}'`);
+  ok(job4.status === "open" && Number(job4.advance) === 3000 && job4.dated, "open job keeps the advance");
+  ok(Number(job4.total) === 18500, `open job total ${job4.total}`);
+  await q(`update jobs set advance_date = '2026-11-01' where id='${j4}'`);
+  await q(`select save_job('{"id":"${j4}","customer_name":"Nimal","repair_description":"Puncture, new tyre","repair_fee":500,"advance":3000}',
+    '[{"product_id":"${tyre.id}","quantity":3,"unit_price":6000}]')`);
+  const [job4s] = await q(`select advance_date::text d, advance_method m from jobs where id='${j4}'`);
+  ok(job4s.d === "2026-11-01" && job4s.m === "cash", `re-saving keeps the advance date (${job4s.d})`);
   await expectError(
-    `select create_sale('{"discount":5000}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000}]')`,
-    /cannot be more than the bill/,
-    "discount above the bill rejected",
+    `select save_job('{"id":"${j4}","repair_description":"Puncture, new tyre","repair_fee":500,"advance":3000}',
+      '[{"product_id":"${tyre.id}","quantity":3,"unit_price":6000}]', true)`,
+    /Not enough stock/,
+    "cannot complete while parts are missing",
   );
-  await expectError(
-    `select create_sale('{"discount":-1}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000}]')`,
-    /cannot be negative/,
-    "negative discount rejected",
-  );
+  const [stillOpen] = await q(`select status, (select count(*)::int from job_parts where job_id='${j4}') n from jobs where id='${j4}'`);
+  ok(stillOpen.status === "open" && stillOpen.n === 1, "failed completion rolls back (job still open with its part)");
+  await expectError(`select save_job('{"id":"${j4}","advance":99999,"repair_fee":1}', '[]', true)`, /advance/, "advance above the bill rejected on completion");
+
+  // Part arrives (purchase), then the job is completed
+  await q(`select create_purchase('{}', '[{"product_id":"${tyre.id}","quantity":1,"list_price":6000}]')`);
+  await q(`select save_job('{"id":"${j4}","customer_name":"Nimal","repair_description":"Puncture, new tyre","repair_fee":500,
+    "advance":3000,"advance_method":"cash","payment_method":"cash"}',
+    '[{"product_id":"${tyre.id}","quantity":3,"unit_price":6000}]', true)`);
+  const [job4b] = await q(`select status from jobs where id='${j4}'`);
+  const [t1] = await q(`select quantity from products where id='${tyre.id}'`);
+  ok(job4b.status === "completed" && t1.quantity === 0, `job completed after stock in (tyre ${t1.quantity})`);
+
+  // Reopen returns the stock and clears costs; delete returns it too
+  await q(`select reopen_job('${j1}')`);
+  const [r1] = await q(`select status, completed_date, parts_cost from jobs where id='${j1}'`);
+  const [p4] = await q(`select quantity from products where id='${pad.id}'`);
+  ok(r1.status === "open" && r1.completed_date === null && Number(r1.parts_cost) === 0, "reopened job is open again");
+  ok(p4.quantity === 18, `reopen returns stock (pad ${p4.quantity})`);
+  await q(`select delete_job('${j3}')`);
   const [p5] = await q(`select quantity from products where id='${pad.id}'`);
-  ok(p5.quantity === 17, `rejected discounted sales rolled back (pad stock ${p5.quantity})`);
-  await q(`select delete_sale('${dsid}')`);
+  ok(p5.quantity === 20, `deleting a completed job returns stock (pad ${p5.quantity})`);
 
-  // Now purchase can be deleted and the average cost reverts
-  await q(`select delete_purchase('${pid}')`);
-  const [b4] = await q(`select quantity, cost_price from products where id='${bike.id}'`);
-  const [p4] = await q(`select quantity, cost_price from products where id='${pad.id}'`);
-  ok(b4.quantity === 0, `bike stock back to 0 -> ${b4.quantity}`);
-  ok(p4.quantity === 10 && Number(p4.cost_price) === 1400, `pad back to 10 @ 1400 -> ${p4.quantity} @ ${p4.cost_price}`);
+  await expectError(`select save_job('{}', '[]')`, /Add a service, a repair or a part/, "empty job rejected");
+  await expectError(`select save_job('{"service_code":"gold"}', '[]')`, /Unknown service/, "unknown service rejected");
+  await expectError(`select save_job('{"repair_fee":100,"discount":500}', '[]')`, /cannot be more than the bill/, "discount above the bill rejected");
+  await expectError(`select save_job('{"repair_fee":-1}', '[]')`, /cannot be negative/, "negative repair fee rejected");
+
+  // Deleting a purchase whose stock was used is blocked
+  await expectError(`select delete_purchase('${pid}')`, /already been used on jobs/, "delete purchase with used stock blocked");
 
   // Product with history can't be deleted
-  await q(`select create_sale('{"sale_date":"2026-11-29"}', '[{"product_id":"${pad.id}","quantity":1,"unit_price":2000}]')`);
-  await expectError(`delete from products where id='${pad.id}'`, /foreign key/, "product with sales cannot be deleted");
+  await expectError(`delete from products where id='${tyre.id}'`, /foreign key/, "product used on jobs cannot be deleted");
 
   await q(`insert into transactions(txn_date, type, category, amount) values ('2026-11-30','expense','Rent',50000)`);
   await expectError(`insert into transactions(txn_date, type, category, amount) values ('2026-11-30','expense','Rent',-5)`, /check/, "negative amount rejected");
@@ -163,19 +184,22 @@ await asUser("owner@shop.lk", async () => {
 // --- Non-admin authenticated user sees nothing, can't write ------------
 await asUser("stranger@gmail.com", async () => {
   ok((await q(`select * from products`)).length === 0, "non-admin reads 0 products");
-  ok((await q(`select * from sales`)).length === 0, "non-admin reads 0 sales");
+  ok((await q(`select * from jobs`)).length === 0, "non-admin reads 0 jobs");
+  ok((await q(`select * from service_types`)).length === 0, "non-admin reads 0 service prices");
   ok((await q(`select * from transactions`)).length === 0, "non-admin reads 0 transactions");
   ok((await q(`select * from admins`)).length === 0, "non-admin cannot list admins");
-  await expectError(`insert into products(name, category) values ('x','bike')`, /row-level security/, "non-admin insert blocked");
-  await expectError(`select create_sale('{}', '[{"product_id":"00000000-0000-0000-0000-000000000000","quantity":1,"unit_price":1}]')`, /Not authorized/, "non-admin RPC blocked");
+  ok((await q(`update service_types set price = 0 returning code`)).length === 0, "non-admin cannot change service prices");
+  await expectError(`insert into products(name, category) values ('x','spare_part')`, /row-level security/, "non-admin insert blocked");
+  await expectError(`select save_job('{"service_code":"free"}', '[]', true)`, /Not authorized/, "non-admin RPC blocked");
 });
 
 // --- Anonymous (public link, no login) ---------------------------------
 await db.exec(`set role anon`);
 ok((await q(`select * from products`)).length === 0, "anon reads 0 products");
-ok((await q(`select * from sales`)).length === 0, "anon reads 0 sales");
-await expectError(`select create_sale('{}', '[]')`, /permission denied/, "anon cannot execute create_sale");
-await expectError(`select delete_sale('00000000-0000-0000-0000-000000000000')`, /permission denied/, "anon cannot execute delete_sale");
+ok((await q(`select * from jobs`)).length === 0, "anon reads 0 jobs");
+await expectError(`select save_job('{}', '[]')`, /permission denied/, "anon cannot execute save_job");
+await expectError(`select delete_job('00000000-0000-0000-0000-000000000000')`, /permission denied/, "anon cannot execute delete_job");
+await expectError(`select reopen_job('00000000-0000-0000-0000-000000000000')`, /permission denied/, "anon cannot execute reopen_job");
 await db.exec(`reset role`);
 
 // Email match is case-insensitive

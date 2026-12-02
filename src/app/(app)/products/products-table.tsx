@@ -47,7 +47,7 @@ export function ProductsTable({
       if (stock === "inactive" && p.is_active) return false;
       if (stock !== "inactive" && !p.is_active) return false;
       if (!q) return true;
-      return [p.name, p.sku, p.model, p.color].some((v) => v?.toLowerCase().includes(q));
+      return [p.name, p.sku].some((v) => v?.toLowerCase().includes(q));
     });
   }, [products, query, category, stock]);
 
@@ -60,7 +60,7 @@ export function ProductsTable({
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search name, SKU, model…"
+            placeholder="Search name or part no.…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-10 pl-9"
@@ -93,7 +93,7 @@ export function ProductsTable({
           icon={Package}
           title={products.length === 0 ? "No products yet" : "No products match"}
           description={
-            products.length === 0 ? "Add your bikes, spare parts and accessories to start tracking stock." : undefined
+            products.length === 0 ? "Add your spare parts and accessories to start tracking stock." : undefined
           }
         />
       ) : (
@@ -109,15 +109,13 @@ export function ProductsTable({
                     <p className="text-xs text-muted-foreground">
                       {categoryLabel(p.category)}
                       {p.sku && ` · ${p.sku}`}
-                      {p.model && ` · ${p.model}`}
-                      {p.color && ` · ${p.color}`}
                     </p>
                   </div>
                   <div className="-mt-1 -mr-1 flex shrink-0">
                     <ProductDialog product={p} />
                     <ConfirmDelete
                       title={`Delete ${p.name}?`}
-                      description="This cannot be undone. Products with sales or purchases cannot be deleted. Mark them inactive instead."
+                      description="This cannot be undone. Products used on jobs or purchases cannot be deleted. Mark them inactive instead."
                       action={() => deleteProduct(p.id)}
                     />
                   </div>
@@ -127,7 +125,7 @@ export function ProductsTable({
                   <span className="tabular-nums">
                     <span className="text-muted-foreground">Buy </span>
                     {money(p.cost_price)}
-                    <span className="text-muted-foreground"> · Sell </span>
+                    <span className="text-muted-foreground"> · Price </span>
                     <span className="font-semibold">{money(p.selling_price)}</span>
                   </span>
                 </div>
@@ -145,7 +143,7 @@ export function ProductsTable({
                   <TableHead className="text-right">MRP</TableHead>
                   <TableHead className="text-right">Buy disc.</TableHead>
                   <TableHead className="text-right">Cost</TableHead>
-                  <TableHead className="text-right">Selling</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
                   <TableHead className="text-right">Stock</TableHead>
                   <TableHead className="w-24" />
                 </TableRow>
@@ -159,7 +157,7 @@ export function ProductsTable({
                         <div className="min-w-0">
                           <p className="font-medium">{p.name}</p>
                           <p className="text-xs text-muted-foreground">
-                            {[p.sku, p.model, p.color].filter(Boolean).join(" · ") || "-"}
+                            {p.sku || "-"}
                           </p>
                         </div>
                       </div>
@@ -177,7 +175,7 @@ export function ProductsTable({
                         <ProductDialog product={p} />
                         <ConfirmDelete
                           title={`Delete ${p.name}?`}
-                          description="This cannot be undone. Products with sales or purchases cannot be deleted. Mark them inactive instead."
+                          description="This cannot be undone. Products used on jobs or purchases cannot be deleted. Mark them inactive instead."
                           action={() => deleteProduct(p.id)}
                         />
                       </div>

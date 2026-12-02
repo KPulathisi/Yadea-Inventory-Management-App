@@ -40,6 +40,9 @@ export function exportCSV(model: ReportModel, shopName: string) {
   row([]);
   row(["Summary", "Amount (LKR)"]);
   model.summary.forEach((s) => row([s.label, s.value.toFixed(2)]));
+  row([]);
+  row(["Jobs done", "Count"]);
+  model.counts.forEach((c) => row([c.label, c.value]));
 
   for (const sec of model.sections) {
     row([]);
@@ -96,6 +99,24 @@ export async function exportPDF(model: ReportModel, shopName: string) {
       }
     },
   });
+
+  // Job counts, beside the summary when there is room
+  const summaryEnd = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 33;
+  const countsLeft = margin + 116;
+  const side = pageW - countsLeft - margin >= 60;
+  autoTable(doc, {
+    startY: side ? 33 : summaryEnd + 6,
+    margin: { left: side ? countsLeft : margin, right: margin },
+    tableWidth: 70,
+    head: [["Jobs done", "Count"]],
+    body: model.counts.map((c) => [c.label, String(c.value)]),
+    theme: "grid",
+    styles: { fontSize: 9, cellPadding: 1.8 },
+    headStyles: { fillColor: primary },
+    columnStyles: { 1: { halign: "right" } },
+  });
+  const countsEnd = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 33;
+  (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY = Math.max(summaryEnd, countsEnd);
 
   for (const sec of model.sections) {
     const docWithTable = doc as unknown as { lastAutoTable?: { finalY: number } };

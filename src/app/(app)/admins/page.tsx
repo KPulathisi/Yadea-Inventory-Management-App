@@ -98,7 +98,7 @@ export default async function AdminsPage() {
                     {!a.is_owner && !isMe && (
                       <ConfirmDelete
                         title={`Remove ${a.email}?`}
-                        description="They lose access straight away and their login is deleted. Sales, purchases and other records they entered stay."
+                        description="They lose access straight away and their login is deleted. Jobs, purchases and other records they entered stay."
                         label="Remove admin"
                         successMessage="Admin removed"
                         action={removeAdmin.bind(null, a.email)}

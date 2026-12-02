@@ -31,17 +31,17 @@ const MAX_ROWS = 50;
 let seq = 0;
 
 /** A new row copies the category and supplier discount of the row above. */
-function newRow(prev?: Row): Row {
+function newRow(prev: Row | undefined, defaultDiscount: number): Row {
   const defaults = prev
     ? { category: prev.draft.form.category, discount_pct: prev.draft.form.discount_pct }
-    : undefined;
+    : { discount_pct: String(defaultDiscount) };
   return { key: `r${++seq}`, draft: newDraft(undefined, defaults), recordPurchase: true, photo: null };
 }
 
-export function BulkProductsForm() {
+export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [rows, setRows] = useState<Row[]>(() => [newRow()]);
+  const [rows, setRows] = useState<Row[]>(() => [newRow(undefined, defaultDiscount)]);
   const [busyPhotos, setBusyPhotos] = useState(0);
   const listRef = useRef<HTMLOListElement>(null);
 
@@ -72,7 +72,7 @@ export function BulkProductsForm() {
       toast.error(`Add at most ${MAX_ROWS} products at a time`);
       return;
     }
-    setRows((prev) => [...prev, newRow(prev[prev.length - 1])]);
+    setRows((prev) => [...prev, newRow(prev[prev.length - 1], defaultDiscount)]);
     // Focus the new row's name so typing can continue straight away.
     requestAnimationFrame(() => {
       const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[id$="-name"]');
@@ -85,7 +85,7 @@ export function BulkProductsForm() {
       const row = prev.find((r) => r.key === key);
       if (row?.photo) URL.revokeObjectURL(row.photo.preview);
       const next = prev.filter((r) => r.key !== key);
-      return next.length ? next : [newRow()];
+      return next.length ? next : [newRow(undefined, defaultDiscount)];
     });
   }
 

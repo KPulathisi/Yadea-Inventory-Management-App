@@ -50,7 +50,7 @@ export function ReportView({ model, shopName }: { model: ReportModel; shopName: 
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Sales revenue" value={money(get("Sales revenue"))} />
+        <StatCard label="Job revenue" value={money(get("Job revenue"))} />
         <StatCard
           label="Gross profit"
           value={money(get("Gross profit"))}
@@ -63,6 +63,18 @@ export function ReportView({ model, shopName }: { model: ReportModel; shopName: 
           tone={get("Net profit") >= 0 ? "positive" : "negative"}
         />
       </div>
+
+      <section className="rounded-xl border bg-card">
+        <h3 className="border-b px-4 py-3 font-medium">Jobs done</h3>
+        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-b-xl bg-border sm:grid-cols-6">
+          {model.counts.map((c) => (
+            <div key={c.label} className="bg-card px-3 py-3">
+              <dt className="text-xs text-muted-foreground">{c.label}</dt>
+              <dd className="mt-0.5 text-lg font-semibold tabular-nums">{c.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       <section className="rounded-xl border bg-card">
         <h3 className="border-b px-4 py-3 font-medium">Summary</h3>

@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Bike, Package, Wrench } from "lucide-react";
+import { Package, Wrench } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { productImageUrl } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-const FALLBACK_ICON = { bike: Bike, spare_part: Wrench, accessory: Package } as const;
+const FALLBACK_ICON = { spare_part: Wrench, accessory: Package } as const;
 
 type ThumbProduct = { name: string; category: string; image_path: string | null };
 

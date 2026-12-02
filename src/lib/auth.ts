@@ -40,7 +40,7 @@ export function friendlyError(message: string | undefined) {
     return "Another product already uses this SKU";
   }
   if (message.includes("foreign key constraint") || message.includes("still referenced")) {
-    return "This product has sales or purchases recorded. Mark it inactive instead of deleting.";
+    return "This product is used on jobs or purchases. Mark it inactive instead of deleting.";
   }
   if (message.includes("row-level security")) {
     return "Your account is not allowed to make changes (not in the admins list)";

@@ -1,6 +1,7 @@
-import { categoryLabel, paymentLabel } from "./constants";
+import { categoryLabel, paymentLabel, SERVICE_CODES } from "./constants";
 import type { ReportData } from "./data";
 import { formatDate, formatMonth, monthRange } from "./format";
+import { isRepairJob, isWarrantyJob, jobBalance, jobProfit, serviceLabel, workSummary } from "./job-model";
 
 export type ColKind = "text" | "money" | "int";
 export type Cell = string | number;
@@ -19,6 +20,8 @@ export type ReportModel = {
   period: string;
   fileBase: string;
   summary: { label: string; value: number; emphasis?: boolean }[];
+  /** Job counts (free services are counted even though they bring in nothing). */
+  counts: { label: string; value: number }[];
   sections: ReportSection[];
 };
 
@@ -27,49 +30,64 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 function summaryRows(d: ReportData): ReportModel["summary"] {
   const s = d.summary;
   return [
-    { label: "Sales revenue", value: s.salesRevenue },
-    { label: "Cost of goods sold", value: s.cogs },
+    { label: "Service income", value: s.serviceIncome },
+    { label: "Repair income", value: s.repairIncome },
+    { label: "Parts sold", value: s.partsIncome },
+    { label: "Discounts given", value: -s.discounts },
+    { label: "Job revenue", value: s.revenue, emphasis: true },
+    { label: "Cost of parts sold", value: s.partsCost },
+    { label: "Warranty parts given free (cost)", value: s.warrantyCost },
     { label: "Gross profit", value: s.grossProfit, emphasis: true },
     { label: "Other income", value: s.otherIncome },
     { label: "Expenses", value: s.expenses },
     { label: "Net profit", value: s.netProfit, emphasis: true },
+    { label: "Advances received (cash in)", value: s.advancesReceived },
     { label: "Stock purchases (cash out)", value: s.purchases },
   ];
 }
 
-function salesDetail(d: ReportData, withDate: boolean): ReportSection {
-  // The bill-discount column only appears when some sale in the period had one.
-  const withDisc = d.sales.some((s) => Number(s.discount) > 0);
-  const rows: Cell[][] = [];
-  for (const s of [...d.sales].reverse()) {
-    for (const i of s.sale_items) {
-      const ids = [i.chassis_no && `Ch: ${i.chassis_no}`, i.motor_no && `Mo: ${i.motor_no}`]
-        .filter(Boolean)
-        .join(" ");
-      rows.push([
-        ...(withDate ? [formatDate(s.sale_date)] : []),
-        `${i.products?.name ?? "Deleted product"}${ids ? ` (${ids})` : ""}`,
-        s.customer_name ?? "",
-        paymentLabel(s.payment_method),
-        i.quantity,
-        Number(i.unit_price),
-        ...(withDisc ? [Number(i.discount)] : []),
-        Number(i.line_total),
-        r2(Number(i.line_total) - i.quantity * Number(i.unit_cost)),
-      ]);
-    }
-  }
-  const qty = rows.reduce((n, r) => n + Number(r[withDate ? 4 : 3]), 0);
-  const discTotal = r2(d.sales.reduce((n, s) => n + Number(s.discount), 0));
+function countRows(d: ReportData): ReportModel["counts"] {
+  const s = d.summary;
+  return [
+    { label: "Jobs completed", value: s.jobsCount },
+    { label: "Free services", value: s.freeServices },
+    { label: "Body services", value: s.bodyServices },
+    { label: "Full services", value: s.fullServices },
+    { label: "Repairs", value: s.repairs },
+    { label: "Warranty claims", value: s.warrantyJobs },
+  ];
+}
+
+const dateCol = (withDate: boolean) => (withDate ? [{ header: "Date", kind: "text" as const }] : []);
+
+function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
+  const withDisc = d.jobs.some((j) => Number(j.discount) > 0);
+  const jobs = [...d.jobs].reverse();
+  const rows: Cell[][] = jobs.map((j) => [
+    ...(withDate ? [formatDate(j.completed_date ?? j.job_date)] : []),
+    `#${j.job_no}`,
+    [j.vehicle_no, j.bike_model].filter(Boolean).join(" · "),
+    j.customer_name ?? "",
+    `${workSummary(j)}${isWarrantyJob(j) ? " (warranty)" : ""}`,
+    Number(j.service_fee),
+    Number(j.repair_fee),
+    Number(j.parts_total),
+    ...(withDisc ? [Number(j.discount)] : []),
+    Number(j.total),
+    jobProfit(j),
+  ]);
+  const s = d.summary;
   return {
-    title: "Sales",
+    title: "Jobs completed",
     columns: [
-      ...(withDate ? [{ header: "Date", kind: "text" as const }] : []),
-      { header: "Item", kind: "text" },
+      ...dateCol(withDate),
+      { header: "Job", kind: "text" },
+      { header: "Vehicle", kind: "text" },
       { header: "Customer", kind: "text" },
-      { header: "Payment", kind: "text" },
-      { header: "Qty", kind: "int" },
-      { header: "Unit price", kind: "money" },
+      { header: "Work", kind: "text" },
+      { header: "Service", kind: "money" },
+      { header: "Repair", kind: "money" },
+      { header: "Parts", kind: "money" },
       ...(withDisc ? [{ header: "Discount", kind: "money" as const }] : []),
       { header: "Total", kind: "money" },
       { header: "Profit", kind: "money" },
@@ -80,13 +98,156 @@ function salesDetail(d: ReportData, withDate: boolean): ReportSection {
       "Total",
       "",
       "",
-      qty,
-      "",
-      ...(withDisc ? [discTotal] : []),
-      d.summary.salesRevenue,
-      d.summary.grossProfit,
+      `${s.jobsCount} job(s)`,
+      s.serviceIncome,
+      s.repairIncome,
+      s.partsIncome,
+      ...(withDisc ? [s.discounts] : []),
+      s.revenue,
+      s.grossProfit,
     ],
-    emptyText: "No sales",
+    emptyText: "No jobs completed",
+  };
+}
+
+function jobTypes(d: ReportData): ReportSection {
+  const s = d.summary;
+  const fee = (code: string) => r2(d.jobs.filter((j) => j.service_code === code).reduce((n, j) => n + Number(j.service_fee), 0));
+  const units = d.jobs.reduce((n, j) => n + j.job_parts.filter((p) => !p.is_warranty).reduce((m, p) => m + p.quantity, 0), 0);
+  const warrantyUnits = d.jobs.reduce((n, j) => n + j.job_parts.filter((p) => p.is_warranty).reduce((m, p) => m + p.quantity, 0), 0);
+  return {
+    title: "Services & repairs",
+    columns: [
+      { header: "Type", kind: "text" },
+      { header: "Count", kind: "int" },
+      { header: "Income", kind: "money" },
+      { header: "Our cost", kind: "money" },
+    ],
+    rows: [
+      ...SERVICE_CODES.map((code) => [
+        serviceLabel(code),
+        d.jobs.filter((j) => j.service_code === code).length,
+        fee(code),
+        "",
+      ]),
+      ["Repairs (labour)", d.jobs.filter(isRepairJob).length, s.repairIncome, ""],
+      ["Parts sold (units)", units, s.partsIncome, s.partsCost],
+      ["Warranty parts given free (units)", warrantyUnits, 0, s.warrantyCost],
+    ],
+    emptyText: "No jobs",
+  };
+}
+
+function partsUsed(d: ReportData): ReportSection {
+  const map = new Map<
+    string,
+    { name: string; cat: string; qty: number; wqty: number; rev: number; cost: number; wcost: number }
+  >();
+  for (const j of d.jobs) {
+    for (const p of j.job_parts) {
+      const cur = map.get(p.product_id) ?? {
+        name: p.products?.name ?? "Deleted product",
+        cat: p.products ? categoryLabel(p.products.category) : "",
+        qty: 0,
+        wqty: 0,
+        rev: 0,
+        cost: 0,
+        wcost: 0,
+      };
+      if (p.is_warranty) {
+        cur.wqty += p.quantity;
+        cur.wcost += p.quantity * Number(p.unit_cost);
+      } else {
+        cur.qty += p.quantity;
+        cur.rev += Number(p.line_total);
+        cur.cost += p.quantity * Number(p.unit_cost);
+      }
+      map.set(p.product_id, cur);
+    }
+  }
+  const list = [...map.values()].sort((a, b) => b.qty + b.wqty - (a.qty + a.wqty));
+  const rows = list.map((v) => [v.name, v.cat, v.qty, v.wqty, r2(v.rev), r2(v.cost + v.wcost), r2(v.rev - v.cost - v.wcost)]);
+  const tot = (i: number) => r2(rows.reduce((n, r) => n + Number(r[i]), 0));
+  return {
+    title: "Parts used",
+    columns: [
+      { header: "Part", kind: "text" },
+      { header: "Category", kind: "text" },
+      { header: "Sold", kind: "int" },
+      { header: "Warranty", kind: "int" },
+      { header: "Revenue", kind: "money" },
+      { header: "Cost", kind: "money" },
+      { header: "Profit", kind: "money" },
+    ],
+    rows,
+    foot: ["Total", "", tot(2), tot(3), tot(4), tot(5), tot(6)],
+    emptyText: "No parts used",
+  };
+}
+
+function warrantySection(d: ReportData, withDate: boolean): ReportSection {
+  const rows: Cell[][] = [];
+  for (const j of [...d.jobs].reverse()) {
+    for (const p of j.job_parts.filter((x) => x.is_warranty)) {
+      rows.push([
+        ...(withDate ? [formatDate(j.completed_date ?? j.job_date)] : []),
+        `#${j.job_no}`,
+        [j.vehicle_no, j.bike_model].filter(Boolean).join(" · "),
+        j.customer_name ?? "",
+        p.products?.name ?? "Deleted product",
+        p.quantity,
+        r2(p.quantity * Number(p.unit_cost)),
+      ]);
+    }
+  }
+  return {
+    title: "Warranty claims (given free)",
+    columns: [
+      ...dateCol(withDate),
+      { header: "Job", kind: "text" },
+      { header: "Vehicle", kind: "text" },
+      { header: "Customer", kind: "text" },
+      { header: "Part", kind: "text" },
+      { header: "Qty", kind: "int" },
+      { header: "Cost to us", kind: "money" },
+    ],
+    rows,
+    foot: [
+      ...(withDate ? [""] : []),
+      "Total",
+      "",
+      "",
+      "",
+      rows.reduce((n, r) => n + Number(r[withDate ? 5 : 4]), 0),
+      d.summary.warrantyCost,
+    ],
+    emptyText: "No warranty claims",
+  };
+}
+
+function advancesSection(d: ReportData, withDate: boolean): ReportSection {
+  return {
+    title: "Advances received",
+    columns: [
+      ...dateCol(withDate),
+      { header: "Job", kind: "text" },
+      { header: "Vehicle", kind: "text" },
+      { header: "Customer", kind: "text" },
+      { header: "Job status", kind: "text" },
+      { header: "Payment", kind: "text" },
+      { header: "Amount", kind: "money" },
+    ],
+    rows: d.advances.map((a) => [
+      ...(withDate ? [formatDate(a.advance_date ?? "")] : []),
+      `#${a.job_no}`,
+      a.vehicle_no ?? "",
+      a.customer_name ?? "",
+      a.status === "completed" ? "Completed" : "Open",
+      paymentLabel(a.advance_method ?? "cash"),
+      Number(a.advance),
+    ]),
+    foot: [...(withDate ? [""] : []), "Total", "", "", "", "", d.summary.advancesReceived],
+    emptyText: "No advances",
   };
 }
 
@@ -95,7 +256,7 @@ function txnSection(d: ReportData, type: "income" | "expense", withDate: boolean
   return {
     title: type === "income" ? "Other income" : "Expenses",
     columns: [
-      ...(withDate ? [{ header: "Date", kind: "text" as const }] : []),
+      ...dateCol(withDate),
       { header: "Category", kind: "text" },
       { header: "Description", kind: "text" },
       { header: "Payment", kind: "text" },
@@ -138,7 +299,7 @@ function purchaseSection(d: ReportData, withDate: boolean): ReportSection {
   return {
     title: "Stock purchases",
     columns: [
-      ...(withDate ? [{ header: "Date", kind: "text" as const }] : []),
+      ...dateCol(withDate),
       { header: "Item", kind: "text" },
       { header: "Supplier", kind: "text" },
       { header: "Qty", kind: "int" },
@@ -153,26 +314,33 @@ function purchaseSection(d: ReportData, withDate: boolean): ReportSection {
   };
 }
 
+/** Money actually received/paid by method: job balances on completion, advances when taken. */
 function paymentSection(d: ReportData): ReportSection {
-  const map = new Map<string, { sales: number; income: number; expense: number }>();
+  const map = new Map<string, { jobs: number; advances: number; income: number; expense: number }>();
   const get = (k: string) => {
-    if (!map.has(k)) map.set(k, { sales: 0, income: 0, expense: 0 });
+    if (!map.has(k)) map.set(k, { jobs: 0, advances: 0, income: 0, expense: 0 });
     return map.get(k)!;
   };
-  d.sales.forEach((s) => (get(s.payment_method).sales += Number(s.total)));
+  d.jobs.forEach((j) => {
+    const due = Math.max(0, jobBalance(j));
+    if (due > 0) get(j.payment_method).jobs += due;
+  });
+  d.advances.forEach((a) => (get(a.advance_method ?? "cash").advances += Number(a.advance)));
   d.transactions.forEach((t) => (get(t.payment_method)[t.type] += Number(t.amount)));
   const rows = [...map.entries()].map(([k, v]) => [
     paymentLabel(k),
-    r2(v.sales),
+    r2(v.jobs),
+    r2(v.advances),
     r2(v.income),
     r2(v.expense),
-    r2(v.sales + v.income - v.expense),
+    r2(v.jobs + v.advances + v.income - v.expense),
   ]);
   return {
     title: "By payment method",
     columns: [
       { header: "Method", kind: "text" },
-      { header: "Sales", kind: "money" },
+      { header: "Job payments", kind: "money" },
+      { header: "Advances", kind: "money" },
       { header: "Other income", kind: "money" },
       { header: "Expenses", kind: "money" },
       { header: "Net in", kind: "money" },
@@ -185,16 +353,19 @@ function paymentSection(d: ReportData): ReportSection {
 function dailyBreakdown(d: ReportData, month: string): ReportSection {
   const { days } = monthRange(month);
   const rows: Cell[][] = [];
-  const tot = [0, 0, 0, 0, 0, 0, 0];
+  const tot = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (let day = 1; day <= days; day++) {
     const iso = `${month}-${String(day).padStart(2, "0")}`;
-    const sales = d.sales.filter((s) => s.sale_date === iso);
+    const jobs = d.jobs.filter((j) => j.completed_date === iso);
     const txns = d.transactions.filter((t) => t.txn_date === iso);
-    const rev = sales.reduce((n, s) => n + Number(s.total), 0);
-    const cogs = sales.reduce((n, s) => n + Number(s.total_cost), 0);
+    const rev = jobs.reduce((n, j) => n + Number(j.total), 0);
+    const cost = jobs.reduce((n, j) => n + Number(j.parts_cost), 0);
+    const wcost = jobs.reduce((n, j) => n + Number(j.warranty_cost), 0);
     const inc = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
     const exp = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
-    const vals = [sales.length, rev, cogs, rev - cogs, inc, exp, rev - cogs + inc - exp].map(r2);
+    const free = jobs.filter((j) => j.service_code === "free").length;
+    const gp = rev - cost - wcost;
+    const vals = [jobs.length, free, rev, cost, wcost, gp, inc, exp, gp + inc - exp].map(r2);
     if (vals.every((v) => v === 0)) continue;
     vals.forEach((v, i) => (tot[i] += v));
     rows.push([formatDate(iso), ...vals]);
@@ -203,9 +374,11 @@ function dailyBreakdown(d: ReportData, month: string): ReportSection {
     title: "Day by day",
     columns: [
       { header: "Date", kind: "text" },
-      { header: "Sales", kind: "int" },
+      { header: "Jobs", kind: "int" },
+      { header: "Free svc", kind: "int" },
       { header: "Revenue", kind: "money" },
-      { header: "COGS", kind: "money" },
+      { header: "Parts cost", kind: "money" },
+      { header: "Warranty", kind: "money" },
       { header: "Gross profit", kind: "money" },
       { header: "Other income", kind: "money" },
       { header: "Expenses", kind: "money" },
@@ -214,41 +387,6 @@ function dailyBreakdown(d: ReportData, month: string): ReportSection {
     rows,
     foot: ["Total", ...tot.map(r2)],
     emptyText: "No activity this month",
-  };
-}
-
-function productSales(d: ReportData): ReportSection {
-  const map = new Map<string, { name: string; cat: string; qty: number; rev: number; cost: number }>();
-  for (const s of d.sales) {
-    for (const i of s.sale_items) {
-      const cur = map.get(i.product_id) ?? {
-        name: i.products?.name ?? "Deleted product",
-        cat: i.products ? categoryLabel(i.products.category) : "",
-        qty: 0,
-        rev: 0,
-        cost: 0,
-      };
-      cur.qty += i.quantity;
-      cur.rev += Number(i.line_total);
-      cur.cost += i.quantity * Number(i.unit_cost);
-      map.set(i.product_id, cur);
-    }
-  }
-  const rows = [...map.values()]
-    .sort((a, b) => b.rev - a.rev)
-    .map((v) => [v.name, v.cat, v.qty, r2(v.rev), r2(v.rev - v.cost)]);
-  return {
-    title: "Sales by product",
-    columns: [
-      { header: "Product", kind: "text" },
-      { header: "Category", kind: "text" },
-      { header: "Qty", kind: "int" },
-      { header: "Revenue", kind: "money" },
-      { header: "Profit", kind: "money" },
-    ],
-    rows,
-    foot: ["Total", "", rows.reduce((n, r) => n + Number(r[2]), 0), d.summary.salesRevenue, d.summary.grossProfit],
-    emptyText: "No sales",
   };
 }
 
@@ -277,8 +415,12 @@ export function buildDailyReport(d: ReportData, date: string): ReportModel {
     period: formatDate(date),
     fileBase: `daily-report-${date}`,
     summary: summaryRows(d),
+    counts: countRows(d),
     sections: [
-      salesDetail(d, false),
+      jobsDetail(d, false),
+      partsUsed(d),
+      warrantySection(d, false),
+      advancesSection(d, false),
       txnSection(d, "income", false),
       txnSection(d, "expense", false),
       purchaseSection(d, false),
@@ -294,12 +436,16 @@ export function buildMonthlyReport(d: ReportData, month: string): ReportModel {
     period: formatMonth(month),
     fileBase: `monthly-report-${month}`,
     summary: summaryRows(d),
+    counts: countRows(d),
     sections: [
       dailyBreakdown(d, month),
-      productSales(d),
+      jobTypes(d),
+      partsUsed(d),
+      warrantySection(d, true),
       expenseByCategory(d),
       paymentSection(d),
-      salesDetail(d, true),
+      jobsDetail(d, true),
+      advancesSection(d, true),
       txnSection(d, "income", true),
       txnSection(d, "expense", true),
       purchaseSection(d, true),

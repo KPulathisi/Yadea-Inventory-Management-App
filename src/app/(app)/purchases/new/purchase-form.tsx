@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, SectionCard } from "@/components/app/ui-bits";
 import { ProductPicker } from "@/components/app/product-picker";
-import { DEFAULT_DISCOUNT_PCT } from "@/lib/constants";
 import { discountedCost, money } from "@/lib/format";
 import type { Product } from "@/lib/types";
 import { createPurchase } from "../actions";
@@ -24,7 +23,16 @@ type Line = {
 
 let seq = 0;
 
-export function PurchaseForm({ products, today }: { products: Product[]; today: string }) {
+export function PurchaseForm({
+  products,
+  today,
+  defaultDiscount,
+}: {
+  products: Product[];
+  today: string;
+  /** Default supplier discount from Settings. */
+  defaultDiscount: number;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [lines, setLines] = useState<Line[]>([]);
@@ -32,7 +40,7 @@ export function PurchaseForm({ products, today }: { products: Product[]; today: 
   const [supplier, setSupplier] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
   const [note, setNote] = useState("");
-  const [bulkDiscount, setBulkDiscount] = useState(String(DEFAULT_DISCOUNT_PCT));
+  const [bulkDiscount, setBulkDiscount] = useState(String(defaultDiscount));
 
   function addProduct(p: Product) {
     setLines((prev) => {
@@ -49,7 +57,7 @@ export function PurchaseForm({ products, today }: { products: Product[]; today: 
           product: p,
           quantity: "1",
           list_price: String(p.list_price),
-          discount_pct: String(p.discount_pct ?? DEFAULT_DISCOUNT_PCT),
+          discount_pct: String(defaultDiscount),
         },
       ];
     });

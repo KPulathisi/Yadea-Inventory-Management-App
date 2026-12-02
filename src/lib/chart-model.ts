@@ -1,7 +1,6 @@
 // Pure helpers that shape report data into chart series for the dashboard.
-import { CATEGORIES } from "./constants";
 import { monthRange } from "./format";
-import type { Sale, Transaction } from "./types";
+import type { Job, Transaction } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -12,26 +11,20 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export const SERIES_COLORS = ["#f47230", "#257de0", "#00b894", "#f2a600", "#ee7fac", "#008a17"] as const;
 export const OTHER_COLOR = "#9ca3af";
 
-export const CATEGORY_COLORS: Record<string, string> = {
-  bike: SERIES_COLORS[0],
-  spare_part: SERIES_COLORS[1],
-  accessory: SERIES_COLORS[2],
-};
-
 export type DailyPoint = { day: string; date: string; revenue: number; profit: number; count: number };
 
 /** One point per day of the month (zero days included so the axis is continuous). */
-export function dailySales(sales: Sale[], month: string): DailyPoint[] {
+export function dailyRevenue(jobs: Job[], month: string): DailyPoint[] {
   const { days } = monthRange(month);
   const points: DailyPoint[] = Array.from({ length: days }, (_, i) => {
     const day = String(i + 1).padStart(2, "0");
     return { day, date: `${month}-${day}`, revenue: 0, profit: 0, count: 0 };
   });
-  for (const s of sales) {
-    const p = points[Number(s.sale_date.slice(8, 10)) - 1];
+  for (const j of jobs) {
+    const p = points[Number((j.completed_date ?? "").slice(8, 10)) - 1];
     if (!p) continue;
-    p.revenue = round2(p.revenue + Number(s.total));
-    p.profit = round2(p.profit + Number(s.total) - Number(s.total_cost));
+    p.revenue = round2(p.revenue + Number(j.total));
+    p.profit = round2(p.profit + Number(j.total) - Number(j.parts_cost) - Number(j.warranty_cost));
     p.count += 1;
   }
   return points;
@@ -39,20 +32,14 @@ export function dailySales(sales: Sale[], month: string): DailyPoint[] {
 
 export type Slice = { key: string; label: string; value: number; color: string };
 
-export function salesByCategory(sales: Sale[]): Slice[] {
-  const totals = new Map<string, number>();
-  for (const s of sales) {
-    for (const i of s.sale_items) {
-      const cat = i.products?.category ?? "accessory";
-      totals.set(cat, (totals.get(cat) ?? 0) + Number(i.line_total));
-    }
-  }
-  return CATEGORIES.map((c) => ({
-    key: c.value,
-    label: c.label,
-    value: round2(totals.get(c.value) ?? 0),
-    color: CATEGORY_COLORS[c.value],
-  })).filter((s) => s.value > 0);
+/** Where job revenue came from: service fees, repair labour and parts. */
+export function revenueByType(jobs: Job[]): Slice[] {
+  const pick = (f: (j: Job) => number) => round2(jobs.reduce((n, j) => n + Number(f(j) || 0), 0));
+  return [
+    { key: "service", label: "Services", value: pick((j) => j.service_fee), color: SERIES_COLORS[0] },
+    { key: "repair", label: "Repair labour", value: pick((j) => j.repair_fee), color: SERIES_COLORS[1] },
+    { key: "parts", label: "Parts", value: pick((j) => j.parts_total), color: SERIES_COLORS[2] },
+  ].filter((s) => s.value > 0);
 }
 
 /** Largest expense categories get their own slice; the rest fold into "Other". */
@@ -97,15 +84,15 @@ export type TrendPoint = {
 /** Monthly revenue, expenses and net profit (gross profit + other income − expenses). */
 export function monthlyTrend(
   months: string[],
-  sales: { sale_date: string; total: number; total_cost: number }[],
+  jobs: { completed_date: string; total: number; parts_cost: number; warranty_cost: number }[],
   txns: { txn_date: string; type: "income" | "expense"; amount: number }[],
 ): TrendPoint[] {
   const acc = new Map(months.map((m) => [m, { revenue: 0, cogs: 0, income: 0, expenses: 0 }]));
-  for (const s of sales) {
-    const a = acc.get(s.sale_date.slice(0, 7));
+  for (const j of jobs) {
+    const a = acc.get(j.completed_date.slice(0, 7));
     if (!a) continue;
-    a.revenue += Number(s.total);
-    a.cogs += Number(s.total_cost);
+    a.revenue += Number(j.total);
+    a.cogs += Number(j.parts_cost) + Number(j.warranty_cost);
   }
   for (const t of txns) {
     const a = acc.get(t.txn_date.slice(0, 7));
