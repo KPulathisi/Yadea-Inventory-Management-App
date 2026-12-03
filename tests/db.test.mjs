@@ -179,6 +179,10 @@ await asUser("owner@shop.lk", async () => {
 
   await q(`insert into transactions(txn_date, type, category, amount) values ('2026-11-30','expense','Rent',50000)`);
   await expectError(`insert into transactions(txn_date, type, category, amount) values ('2026-11-30','expense','Rent',-5)`, /check/, "negative amount rejected");
+
+  await q(`insert into bank_deposits(deposit_date, deposit_time, amount, note) values ('2026-12-01','15:30',20000,'BOC')`);
+  ok((await q(`select * from bank_deposits`)).length === 1, "admin adds a bank deposit");
+  await expectError(`insert into bank_deposits(amount) values (0)`, /check/, "zero bank deposit rejected");
 });
 
 // --- Non-admin authenticated user sees nothing, can't write ------------
@@ -187,6 +191,7 @@ await asUser("stranger@gmail.com", async () => {
   ok((await q(`select * from jobs`)).length === 0, "non-admin reads 0 jobs");
   ok((await q(`select * from service_types`)).length === 0, "non-admin reads 0 service prices");
   ok((await q(`select * from transactions`)).length === 0, "non-admin reads 0 transactions");
+  ok((await q(`select * from bank_deposits`)).length === 0, "non-admin reads 0 bank deposits");
   ok((await q(`select * from admins`)).length === 0, "non-admin cannot list admins");
   ok((await q(`update service_types set price = 0 returning code`)).length === 0, "non-admin cannot change service prices");
   await expectError(`insert into products(name, category) values ('x','spare_part')`, /row-level security/, "non-admin insert blocked");

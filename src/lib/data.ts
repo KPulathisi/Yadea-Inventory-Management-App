@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_DISCOUNT_PCT } from "./constants";
 import { isRepairJob, isWarrantyJob } from "./job-model";
-import type { BikeModel, Job, Product, Purchase, ServiceType, ShopSettings, Transaction } from "./types";
+import type { BankDeposit, BikeModel, Job, Product, Purchase, ServiceType, ShopSettings, Transaction } from "./types";
 
 const PAGE = 1000;
 
@@ -158,6 +158,20 @@ export function getTransactions(supabase: SupabaseClient, from: string, to: stri
   );
 }
 
+/** Bank deposits between two dates, newest first. */
+export function getDeposits(supabase: SupabaseClient, from: string, to: string) {
+  return fetchAll<BankDeposit>((a, b) =>
+    supabase
+      .from("bank_deposits")
+      .select("*")
+      .gte("deposit_date", from)
+      .lte("deposit_date", to)
+      .order("deposit_date", { ascending: false })
+      .order("deposit_time", { ascending: false })
+      .range(a, b),
+  );
+}
+
 export type Summary = {
   jobsCount: number;
   freeServices: number;
@@ -225,6 +239,7 @@ export type ReportData = {
   advances: Advance[];
   purchases: Purchase[];
   transactions: Transaction[];
+  deposits: BankDeposit[];
   summary: Summary;
 };
 
@@ -233,11 +248,12 @@ export async function getReportData(
   from: string,
   to: string,
 ): Promise<ReportData> {
-  const [jobs, advances, purchases, transactions] = await Promise.all([
+  const [jobs, advances, purchases, transactions, deposits] = await Promise.all([
     getCompletedJobs(supabase, from, to),
     getAdvances(supabase, from, to),
     getPurchases(supabase, from, to),
     getTransactions(supabase, from, to),
+    getDeposits(supabase, from, to),
   ]);
   return {
     from,
@@ -246,18 +262,19 @@ export async function getReportData(
     advances,
     purchases,
     transactions,
+    deposits,
     summary: summarize(jobs, transactions, purchases, advances),
   };
 }
 
 /**
  * Net money that came in between two dates (inclusive): job balances paid on completion,
- * advances when taken and other income, minus expenses and stock purchases.
+ * advances when taken and other income, minus expenses, stock purchases and bank deposits.
  * All payment methods are counted, because purchases are not recorded with one.
  */
 export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to: string): Promise<number> {
   if (from > to) return 0;
-  const [jobs, advances, txns, purchases] = await Promise.all([
+  const [jobs, advances, txns, purchases, deposits] = await Promise.all([
     fetchAll<{ total: number; advance: number }>((a, b) =>
       supabase
         .from("jobs")
@@ -277,12 +294,18 @@ export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to
     fetchAll<{ total_cost: number }>((a, b) =>
       supabase.from("purchases").select("total_cost").gte("purchase_date", from).lte("purchase_date", to).order("id").range(a, b),
     ),
+    fetchAll<{ amount: number }>((a, b) =>
+      supabase.from("bank_deposits").select("amount").gte("deposit_date", from).lte("deposit_date", to).order("id").range(a, b),
+    ),
   ]);
   const moneyIn =
     sum(jobs, (j) => Math.max(0, Number(j.total) - Number(j.advance))) +
     sum(advances, (a) => a.advance) +
     sum(txns.filter((t) => t.type === "income"), (t) => t.amount);
-  const moneyOut = sum(txns.filter((t) => t.type === "expense"), (t) => t.amount) + sum(purchases, (p) => p.total_cost);
+  const moneyOut =
+    sum(txns.filter((t) => t.type === "expense"), (t) => t.amount) +
+    sum(purchases, (p) => p.total_cost) +
+    sum(deposits, (d) => d.amount);
   return r2(moneyIn - moneyOut);
 }
 

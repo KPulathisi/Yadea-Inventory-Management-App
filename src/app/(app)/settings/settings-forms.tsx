@@ -179,7 +179,7 @@ export function OpeningBalanceForm({
         </Field>
         <p className="text-xs text-muted-foreground sm:pb-2.5">
           E.g. last month&apos;s closing cash, for the 1st of this month. From that day on, job payments, advances and
-          other income are added and expenses and stock purchases taken away to show the balance.
+          other income are added and expenses, stock purchases and bank deposits taken away to show the balance.
         </p>
         <Button type="submit" className="h-10" disabled={pending || !dirty}>
           {pending ? "Saving…" : "Save"}

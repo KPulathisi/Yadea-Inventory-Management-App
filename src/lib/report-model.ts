@@ -400,7 +400,17 @@ function dayFlow(d: ReportData, iso: string) {
   const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
   const expenses = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
   const purchases = d.purchases.filter((p) => p.purchase_date === iso).reduce((n, p) => n + Number(p.total_cost), 0);
-  return { jobs, advances, income, expenses, purchases, in: jobs + advances + income, out: expenses + purchases };
+  const deposits = d.deposits.filter((x) => x.deposit_date === iso).reduce((n, x) => n + Number(x.amount), 0);
+  return {
+    jobs,
+    advances,
+    income,
+    expenses,
+    purchases,
+    deposits,
+    in: jobs + advances + income,
+    out: expenses + purchases + deposits,
+  };
 }
 
 const NO_BALANCE = "Enter the opening balance in Settings to see the cash balance";
@@ -426,6 +436,7 @@ function cashBalanceDay(d: ReportData, date: string, balance: BalanceRange | nul
     ["Add: other income", r2(f.income)],
     ["Less: expenses", r2(f.expenses)],
     ["Less: stock purchases", r2(f.purchases)],
+    ["Less: bank deposits", r2(f.deposits)],
   ];
   section.foot = ["Closing balance (carried forward)", r2(balance.opening + f.in - f.out)];
   return section;
@@ -465,6 +476,25 @@ function cashBalanceByDay(d: ReportData, month: string, balance: BalanceRange | 
   return section;
 }
 
+function depositSection(d: ReportData, withDate: boolean): ReportSection {
+  const rows = [...d.deposits]
+    .sort((a, b) => a.deposit_date.localeCompare(b.deposit_date) || a.deposit_time.localeCompare(b.deposit_time))
+    .map((x) => [...(withDate ? [formatDate(x.deposit_date)] : []), x.deposit_time.slice(0, 5), x.note ?? "", r2(Number(x.amount))]);
+  const total = r2(d.deposits.reduce((n, x) => n + Number(x.amount), 0));
+  return {
+    title: "Bank deposits",
+    columns: [
+      ...dateCol(withDate),
+      { header: "Time", kind: "text" },
+      { header: "Note", kind: "text" },
+      { header: "Amount", kind: "money" },
+    ],
+    rows,
+    foot: [...(withDate ? [""] : []), "Total", "", total],
+    emptyText: "No bank deposits",
+  };
+}
+
 function expenseByCategory(d: ReportData): ReportSection {
   const map = new Map<string, number>();
   d.transactions
@@ -502,6 +532,7 @@ export function buildDailyReport(d: ReportData, date: string, balance: BalanceIn
       txnSection(d, "income", false),
       txnSection(d, "expense", false),
       purchaseSection(d, false),
+      depositSection(d, false),
       paymentSection(d),
     ],
   };
@@ -528,6 +559,7 @@ export function buildMonthlyReport(d: ReportData, month: string, balance: Balanc
       txnSection(d, "income", true),
       txnSection(d, "expense", true),
       purchaseSection(d, true),
+      depositSection(d, true),
     ],
   };
 }

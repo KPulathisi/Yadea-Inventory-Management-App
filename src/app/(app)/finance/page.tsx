@@ -103,7 +103,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
             label={isCurrentMonth ? "Balance now" : "Closing balance"}
             value={money(balance.closing)}
             tone={balance.closing < 0 ? "negative" : "default"}
-            sub="After jobs, advances, income, expenses & stock"
+            sub="After jobs, advances, income, expenses, stock & deposits"
           />
         </div>
       ) : (

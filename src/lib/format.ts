@@ -89,3 +89,20 @@ export function formatMonth(month: string) {
 export function discountedCost(listPrice: number, discountPct: number) {
   return Math.round(listPrice * (1 - discountPct / 100) * 100) / 100;
 }
+
+/** Current time in Sri Lanka as HH:MM */
+export function nowTimeHM() {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
+}
+
+/** "14:05:00" -> "2:05 PM" */
+export function formatTime(hms: string) {
+  const [h, m] = hms.split(":").map(Number);
+  const suffix = h >= 12 ? "PM" : "AM";
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${suffix}`;
+}

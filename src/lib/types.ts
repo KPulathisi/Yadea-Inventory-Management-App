@@ -119,3 +119,13 @@ export type Transaction = {
 };
 
 export type ActionResult = { ok: true; id?: string; warning?: string } | { ok: false; error: string };
+
+export type BankDeposit = {
+  id: string;
+  deposit_date: string;
+  /** HH:MM:SS */
+  deposit_time: string;
+  amount: number;
+  note: string | null;
+  created_at: string;
+};
