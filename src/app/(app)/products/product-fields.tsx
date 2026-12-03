@@ -220,31 +220,57 @@ export function RecordPurchaseToggle({
   form,
   checked,
   onChange,
+  date,
+  onDateChange,
+  maxDate,
+  idPrefix = "",
   className,
 }: {
   form: ProductForm;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Purchase date (YYYY-MM-DD) for the opening stock. */
+  date: string;
+  onDateChange: (date: string) => void;
+  /** Latest date allowed (today). */
+  maxDate: string;
+  idPrefix?: string;
   className?: string;
 }) {
   if (!(Number(form.quantity) > 0)) return null;
+  const dateId = `${idPrefix ? `${idPrefix}-` : ""}purchase_date`;
   return (
-    <label className={cn("flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm", className)}>
-      <input
-        type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-primary"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span>
-        Record this stock as a purchase today
-        <span className="block text-xs text-muted-foreground">
-          {checked
-            ? `Shows under Purchases and in reports as ${money((Number(form.quantity) || 0) * (Number(form.cost_price) || 0))} spent.`
-            : "Untick only for stock you already had before using this app."}
+    <div className={cn("grid gap-3 rounded-lg bg-muted/50 p-3 text-sm sm:grid-cols-[1fr_12rem] sm:items-end", className)}>
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>
+          Record this stock as a purchase
+          <span className="block text-xs text-muted-foreground">
+            {checked
+              ? `Shows under Purchases and in reports as ${money((Number(form.quantity) || 0) * (Number(form.cost_price) || 0))} spent.`
+              : "Untick only for stock you already had before using this app."}
+          </span>
         </span>
-      </span>
-    </label>
+      </label>
+      {checked && (
+        <Field label="Stock added on" htmlFor={dateId}>
+          <Input
+            id={dateId}
+            type="date"
+            required
+            max={maxDate}
+            value={date}
+            onChange={(e) => onDateChange(e.target.value)}
+            className="h-10 bg-card"
+          />
+        </Field>
+      )}
+    </div>
   );
 }
 

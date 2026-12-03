@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { friendlyError, getAuthedClient } from "@/lib/auth";
+import { todayISO } from "@/lib/format";
 import type { ActionResult } from "@/lib/types";
 
 const payment = z.enum(["cash", "card", "bank_transfer", "cheque", "other"]);
@@ -26,6 +27,10 @@ const jobSchema = z.object({
   discount: money("Discount").default(0),
   advance: money("Advance").default(0),
   advance_method: payment.optional(),
+  advance_date: z.iso
+    .date("Pick a valid advance date")
+    .refine((d) => d <= todayISO(), "The advance date cannot be in the future")
+    .optional(),
   payment_method: payment,
   note: optionalText(1000),
   parts: z

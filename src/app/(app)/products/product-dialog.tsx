@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { productImageUrl } from "@/lib/constants";
+import { todayISO } from "@/lib/format";
 import type { Product } from "@/lib/types";
 import { removeProductImage, saveProduct, uploadProductImage } from "./actions";
 import {
@@ -46,6 +47,8 @@ export function ProductDialog({
   const isEdit = Boolean(product);
   // New products: book the opening stock as a purchase so it appears under Purchases and in reports.
   const [recordPurchase, setRecordPurchase] = useState(true);
+  const [today, setToday] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState("");
 
   // Photo: a newly picked (already compressed) file, or a request to remove the saved one.
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
@@ -68,6 +71,9 @@ export function ProductDialog({
       setDraft(newDraft(product, defaults));
       setPhotoRemoved(false);
       setRecordPurchase(true);
+      const now = todayISO();
+      setToday(now);
+      setPurchaseDate(now);
     }
     clearPhoto();
     setOpen(next);
@@ -78,6 +84,7 @@ export function ProductDialog({
     startTransition(async () => {
       const res = await saveProduct(product?.id ?? null, toProductInput(draft.form), {
         recordPurchase: !isEdit && recordPurchase,
+        purchaseDate: !isEdit && recordPurchase ? purchaseDate : undefined,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -144,7 +151,14 @@ export function ProductDialog({
             <ProductFields draft={draft} onChange={set} isEdit={isEdit} idPrefix="pd" />
 
             {!isEdit && (
-              <RecordPurchaseToggle form={draft.form} checked={recordPurchase} onChange={setRecordPurchase} />
+              <RecordPurchaseToggle
+                form={draft.form}
+                checked={recordPurchase}
+                onChange={setRecordPurchase}
+                date={purchaseDate}
+                onDateChange={setPurchaseDate}
+                maxDate={today}
+              />
             )}
 
             {isEdit && (

@@ -23,6 +23,8 @@ type Row = {
   key: string;
   draft: ProductDraft;
   recordPurchase: boolean;
+  /** Date the opening stock was bought (YYYY-MM-DD). */
+  purchaseDate: string;
   photo: PickedPhoto | null;
   error?: string;
 };
@@ -30,18 +32,24 @@ type Row = {
 const MAX_ROWS = 50;
 let seq = 0;
 
-/** A new row copies the category and supplier discount of the row above. */
-function newRow(prev: Row | undefined, defaultDiscount: number): Row {
+/** A new row copies the category, supplier discount and stock date of the row above. */
+function newRow(prev: Row | undefined, defaultDiscount: number, today: string): Row {
   const defaults = prev
     ? { category: prev.draft.form.category, discount_pct: prev.draft.form.discount_pct }
     : { discount_pct: String(defaultDiscount) };
-  return { key: `r${++seq}`, draft: newDraft(undefined, defaults), recordPurchase: true, photo: null };
+  return {
+    key: `r${++seq}`,
+    draft: newDraft(undefined, defaults),
+    recordPurchase: true,
+    purchaseDate: prev?.purchaseDate ?? today,
+    photo: null,
+  };
 }
 
-export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number }) {
+export function BulkProductsForm({ defaultDiscount, today }: { defaultDiscount: number; today: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [rows, setRows] = useState<Row[]>(() => [newRow(undefined, defaultDiscount)]);
+  const [rows, setRows] = useState<Row[]>(() => [newRow(undefined, defaultDiscount, today)]);
   const [busyPhotos, setBusyPhotos] = useState(0);
   const listRef = useRef<HTMLOListElement>(null);
 
@@ -72,7 +80,7 @@ export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number 
       toast.error(`Add at most ${MAX_ROWS} products at a time`);
       return;
     }
-    setRows((prev) => [...prev, newRow(prev[prev.length - 1], defaultDiscount)]);
+    setRows((prev) => [...prev, newRow(prev[prev.length - 1], defaultDiscount, today)]);
     // Focus the new row's name so typing can continue straight away.
     requestAnimationFrame(() => {
       const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[id$="-name"]');
@@ -85,7 +93,7 @@ export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number 
       const row = prev.find((r) => r.key === key);
       if (row?.photo) URL.revokeObjectURL(row.photo.preview);
       const next = prev.filter((r) => r.key !== key);
-      return next.length ? next : [newRow(undefined, defaultDiscount)];
+      return next.length ? next : [newRow(undefined, defaultDiscount, today)];
     });
   }
 
@@ -99,7 +107,11 @@ export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number 
     e.preventDefault();
     startTransition(async () => {
       const res = await createProducts(
-        rows.map((r) => ({ input: toProductInput(r.draft.form), recordPurchase: r.recordPurchase })),
+        rows.map((r) => ({
+          input: toProductInput(r.draft.form),
+          recordPurchase: r.recordPurchase,
+          purchaseDate: r.recordPurchase ? r.purchaseDate : undefined,
+        })),
       );
       if (!res.ok) {
         if (res.row !== undefined) showRowError(res.row, res.error);
@@ -180,6 +192,10 @@ export function BulkProductsForm({ defaultDiscount }: { defaultDiscount: number 
                 form={r.draft.form}
                 checked={r.recordPurchase}
                 onChange={(checked) => update(r.key, () => ({ recordPurchase: checked }))}
+                date={r.purchaseDate}
+                onDateChange={(purchaseDate) => update(r.key, () => ({ purchaseDate }))}
+                maxDate={today}
+                idPrefix={r.key}
               />
             </div>
           </li>

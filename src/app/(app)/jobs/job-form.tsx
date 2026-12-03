@@ -12,7 +12,7 @@ import { Field, NativeSelect, SectionCard } from "@/components/app/ui-bits";
 import { ProductPicker } from "@/components/app/product-picker";
 import { ProductThumb } from "@/components/app/product-thumb";
 import { PAYMENT_METHODS, type PaymentMethod, type ServiceCode } from "@/lib/constants";
-import { formatDate, money } from "@/lib/format";
+import { money } from "@/lib/format";
 import type { Job, Product, ShopSettings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { saveJob } from "./actions";
@@ -119,6 +119,7 @@ export function JobForm({
   const [discountInput, setDiscountInput] = useState(job && Number(job.discount) > 0 ? String(job.discount) : "");
   const [advanceInput, setAdvanceInput] = useState(job && Number(job.advance) > 0 ? String(job.advance) : "");
   const [advanceMethod, setAdvanceMethod] = useState<PaymentMethod>(job?.advance_method ?? "cash");
+  const [advanceDate, setAdvanceDate] = useState(job?.advance_date ?? today);
   const [payment, setPayment] = useState<PaymentMethod>(job?.payment_method ?? "cash");
   const [completedDate, setCompletedDate] = useState(today);
   const [note, setNote] = useState(job?.note ?? "");
@@ -177,6 +178,12 @@ export function JobForm({
     repair: repair < 0 ? "Repair fee cannot be negative" : null,
     discount: discount < 0 ? "Discount cannot be negative" : discount > subtotal ? "Discount is more than the bill" : null,
     advance: advance < 0 ? "Advance cannot be negative" : null,
+    advanceDate:
+      advance > 0 && !advanceDate
+        ? "Pick the date the advance was taken"
+        : advance > 0 && advanceDate > today
+          ? "The advance date cannot be in the future"
+          : null,
     price: lines.some((l) => !l.is_warranty && (l.unit_price.trim() === "" || Number(l.unit_price) < 0))
       ? "Check the part prices"
       : null,
@@ -210,6 +217,7 @@ export function JobForm({
           discount,
           advance,
           advance_method: advanceMethod,
+          advance_date: advance > 0 ? advanceDate : undefined,
           payment_method: payment,
           note,
           parts: lines.map((l) => ({
@@ -426,8 +434,19 @@ export function JobForm({
               </Field>
               {advance > 0 && <PaymentChips value={advanceMethod} onChange={setAdvanceMethod} label="Advance paid by" />}
             </div>
-            {job?.advance_date && advance > 0 && (
-              <p className="text-xs text-muted-foreground">Advance first taken on {formatDate(job.advance_date)}.</p>
+            {advance > 0 && (
+              <Field label="Advance taken on" htmlFor="adate" className="sm:max-w-[12rem]">
+                <Input
+                  id="adate"
+                  type="date"
+                  required
+                  max={today}
+                  value={advanceDate}
+                  onChange={(e) => setAdvanceDate(e.target.value)}
+                  aria-invalid={errors.advanceDate ? true : undefined}
+                  className="h-10"
+                />
+              </Field>
             )}
             <Field label="Note" htmlFor="note">
               <Textarea id="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />

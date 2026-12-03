@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { friendlyError, getAuthedClient } from "@/lib/auth";
 import { PRODUCT_IMAGE_BUCKET } from "@/lib/constants";
+import { todayISO } from "@/lib/format";
 import type { ActionResult } from "@/lib/types";
 
 const num = (min = 0) => z.coerce.number().min(min).finite();
@@ -22,6 +23,13 @@ const productSchema = z.object({
 });
 
 export type ProductInput = z.input<typeof productSchema>;
+
+/** Date the opening stock was bought. Empty means today; future dates are refused. */
+const purchaseDateSchema = z
+  .union([z.literal(""), z.iso.date("Pick a valid stock date")])
+  .optional()
+  .refine((d) => !d || d <= todayISO(), "The stock date cannot be in the future")
+  .transform((d) => d || undefined);
 
 function revalidate() {
   revalidatePath("/products");
@@ -47,13 +55,15 @@ function openingStockLine(p: z.output<typeof productSchema>) {
 export async function saveProduct(
   id: string | null,
   input: ProductInput,
-  options: { recordPurchase?: boolean } = {},
+  options: { recordPurchase?: boolean; purchaseDate?: string } = {},
 ): Promise<ActionResult> {
   const supabase = await getAuthedClient();
   if (!supabase) return { ok: false, error: "Please sign in again" };
 
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const date = purchaseDateSchema.safeParse(options.purchaseDate);
+  if (!date.success) return { ok: false, error: date.error.issues[0].message };
 
   if (id) {
     const { error } = await supabase.from("products").update(parsed.data).eq("id", id).select("id").single();
@@ -62,7 +72,9 @@ export async function saveProduct(
     return { ok: true, id };
   }
 
-  const created = await insertProducts(supabase, [{ data: parsed.data, recordPurchase: Boolean(options.recordPurchase) }]);
+  const created = await insertProducts(supabase, [
+    { data: parsed.data, recordPurchase: Boolean(options.recordPurchase), purchaseDate: date.data },
+  ]);
   if (!created.ok) return created;
 
   revalidate();
@@ -73,7 +85,7 @@ export async function saveProduct(
 }
 
 type Client = NonNullable<Awaited<ReturnType<typeof getAuthedClient>>>;
-type NewProduct = { data: z.output<typeof productSchema>; recordPurchase: boolean };
+type NewProduct = { data: z.output<typeof productSchema>; recordPurchase: boolean; purchaseDate?: string };
 
 /**
  * Inserts all products in one statement (all or nothing). Products with opening stock
@@ -99,7 +111,7 @@ async function insertProducts(
     if (!viaPurchase[i]) continue;
     const { data } = rows[i];
     const { error: purchaseError } = await supabase.rpc("create_purchase", {
-      p_purchase: { note: "Opening stock (added with the product)" },
+      p_purchase: { note: "Opening stock (added with the product)", purchase_date: rows[i].purchaseDate },
       p_items: [{ product_id: ids[i], quantity: data.quantity, ...openingStockLine(data) }],
     });
     if (purchaseError) {
@@ -120,7 +132,7 @@ const MAX_BULK_ROWS = 50;
 
 /** Adds several new products at once. Nothing is saved if any row is invalid. */
 export async function createProducts(
-  rows: { input: ProductInput; recordPurchase: boolean }[],
+  rows: { input: ProductInput; recordPurchase: boolean; purchaseDate?: string }[],
 ): Promise<BulkResult> {
   const supabase = await getAuthedClient();
   if (!supabase) return { ok: false, error: "Please sign in again" };
@@ -131,7 +143,13 @@ export async function createProducts(
   for (let i = 0; i < rows.length; i++) {
     const parsed = productSchema.safeParse(rows[i]?.input);
     if (!parsed.success) return { ok: false, row: i, error: `Product ${i + 1}: ${parsed.error.issues[0].message}` };
-    valid.push({ data: { ...parsed.data, is_active: true }, recordPurchase: Boolean(rows[i].recordPurchase) });
+    const date = purchaseDateSchema.safeParse(rows[i].purchaseDate);
+    if (!date.success) return { ok: false, row: i, error: `Product ${i + 1}: ${date.error.issues[0].message}` };
+    valid.push({
+      data: { ...parsed.data, is_active: true },
+      recordPurchase: Boolean(rows[i].recordPurchase),
+      purchaseDate: date.data,
+    });
   }
 
   // Report SKU clashes against the exact row instead of a generic database error.
