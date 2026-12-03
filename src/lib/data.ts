@@ -34,7 +34,7 @@ export function getProducts(supabase: SupabaseClient) {
 
 export async function getSettings(supabase: SupabaseClient): Promise<ShopSettings> {
   const [settings, services, models] = await Promise.all([
-    supabase.from("settings").select("purchase_discount_pct").maybeSingle(),
+    supabase.from("settings").select("purchase_discount_pct, opening_balance, opening_balance_date").maybeSingle(),
     supabase.from("service_types").select("code, name, price, sort").order("sort"),
     supabase.from("bike_models").select("id, name").order("name"),
   ]);
@@ -42,6 +42,8 @@ export async function getSettings(supabase: SupabaseClient): Promise<ShopSetting
   if (error) throw new Error(error.message);
   return {
     purchaseDiscountPct: Number(settings.data?.purchase_discount_pct ?? DEFAULT_DISCOUNT_PCT),
+    openingBalance: Number(settings.data?.opening_balance ?? 0),
+    openingBalanceDate: (settings.data?.opening_balance_date as string | null) ?? null,
     services: (services.data ?? []).map((s) => ({ ...s, price: Number(s.price) })) as ServiceType[],
     bikeModels: (models.data ?? []) as BikeModel[],
   };
@@ -246,6 +248,78 @@ export async function getReportData(
     transactions,
     summary: summarize(jobs, transactions, purchases, advances),
   };
+}
+
+/**
+ * Net money that came in between two dates (inclusive): job balances paid on completion,
+ * advances when taken and other income, minus expenses and stock purchases.
+ * All payment methods are counted, because purchases are not recorded with one.
+ */
+export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to: string): Promise<number> {
+  if (from > to) return 0;
+  const [jobs, advances, txns, purchases] = await Promise.all([
+    fetchAll<{ total: number; advance: number }>((a, b) =>
+      supabase
+        .from("jobs")
+        .select("total, advance")
+        .eq("status", "completed")
+        .gte("completed_date", from)
+        .lte("completed_date", to)
+        .order("id")
+        .range(a, b),
+    ),
+    fetchAll<{ advance: number }>((a, b) =>
+      supabase.from("jobs").select("advance").gt("advance", 0).gte("advance_date", from).lte("advance_date", to).order("id").range(a, b),
+    ),
+    fetchAll<{ type: "income" | "expense"; amount: number }>((a, b) =>
+      supabase.from("transactions").select("type, amount").gte("txn_date", from).lte("txn_date", to).order("id").range(a, b),
+    ),
+    fetchAll<{ total_cost: number }>((a, b) =>
+      supabase.from("purchases").select("total_cost").gte("purchase_date", from).lte("purchase_date", to).order("id").range(a, b),
+    ),
+  ]);
+  const moneyIn =
+    sum(jobs, (j) => Math.max(0, Number(j.total) - Number(j.advance))) +
+    sum(advances, (a) => a.advance) +
+    sum(txns.filter((t) => t.type === "income"), (t) => t.amount);
+  const moneyOut = sum(txns.filter((t) => t.type === "expense"), (t) => t.amount) + sum(purchases, (p) => p.total_cost);
+  return r2(moneyIn - moneyOut);
+}
+
+const dayBefore = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+export type BalanceRange = {
+  /** First day the balance is known for in the range (the opening date if it falls inside). */
+  start: string;
+  /** Balance at the start of `start`. */
+  opening: number;
+  /** Balance at the end of `to`. */
+  closing: number;
+};
+
+/**
+ * Running balance for a date range, from the opening balance in Settings.
+ * Null when no opening balance is set or the range ends before it.
+ */
+export async function getBalanceRange(
+  supabase: SupabaseClient,
+  settings: Pick<ShopSettings, "openingBalance" | "openingBalanceDate">,
+  from: string,
+  to: string,
+): Promise<BalanceRange | null> {
+  const base = settings.openingBalanceDate;
+  if (!base || to < base) return null;
+  const start = from > base ? from : base;
+  const [before, during] = await Promise.all([
+    getNetMoneyFlow(supabase, base, dayBefore(start)),
+    getNetMoneyFlow(supabase, start, to),
+  ]);
+  const opening = r2(settings.openingBalance + before);
+  return { start, opening, closing: r2(opening + during) };
 }
 
 /** Lightweight rows (no parts) for the dashboard's 12-month trend chart. */

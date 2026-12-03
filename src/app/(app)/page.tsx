@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageHeader, SectionCard, StatCard } from "@/components/app/ui-bits";
 import { ProductThumb } from "@/components/app/product-thumb";
 import { requireUser } from "@/lib/auth";
-import { getOpenJobs, getProducts, getReportData, getTrendRows } from "@/lib/data";
+import { getBalanceRange, getOpenJobs, getProducts, getReportData, getSettings, getTrendRows } from "@/lib/data";
 import { dailyRevenue, expensesByCategory, lastMonths, monthlyTrend, revenueByType } from "@/lib/chart-model";
 import { DailyRevenueChart, MonthlyTrendChart, SharePieChart } from "@/components/app/dashboard-charts";
 import { formatDate, formatMonth, money, monthRange, thisMonthISO, todayISO } from "@/lib/format";
@@ -21,12 +21,14 @@ export default async function DashboardPage() {
   const { from, to } = monthRange(month);
   const trendMonths = lastMonths(month, 12);
 
-  const [monthData, products, trendRows, openJobs] = await Promise.all([
+  const [monthData, products, trendRows, openJobs, settings] = await Promise.all([
     getReportData(supabase, from, to),
     getProducts(supabase),
     getTrendRows(supabase, `${trendMonths[0]}-01`, to),
     getOpenJobs(supabase),
+    getSettings(supabase),
   ]);
+  const balance = await getBalanceRange(supabase, settings, today, today);
 
   const todayJobs = monthData.jobs.filter((j) => j.completed_date === today);
   const todayRevenue = todayJobs.reduce((n, j) => n + Number(j.total), 0);
@@ -74,6 +76,16 @@ export default async function DashboardPage() {
       />
 
       <h2 className="mb-2 text-sm font-medium text-muted-foreground">Today</h2>
+      {balance && (
+        <div className="mb-3">
+          <StatCard
+            label="Money in hand"
+            value={money(balance.closing)}
+            tone={balance.closing < 0 ? "negative" : "default"}
+            sub={`Opening ${money(settings.openingBalance)} on ${formatDate(settings.openingBalanceDate!)} + everything since`}
+          />
+        </div>
+      )}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="Job revenue"

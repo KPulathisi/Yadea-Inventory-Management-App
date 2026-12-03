@@ -7,9 +7,9 @@ import { ConfirmDelete } from "@/components/app/confirm-delete";
 import { MonthFilter } from "@/components/app/month-filter";
 import { EmptyState, PageHeader, StatCard } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
-import { getPurchases, getTransactions } from "@/lib/data";
+import { getBalanceRange, getPurchases, getSettings, getTransactions } from "@/lib/data";
 import { paymentLabel } from "@/lib/constants";
-import { formatDate, isISOMonth, money, monthRange, thisMonthISO } from "@/lib/format";
+import { formatDate, isISOMonth, money, monthRange, thisMonthISO, todayISO } from "@/lib/format";
 import type { Purchase, Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { deleteTransaction } from "./actions";
@@ -44,10 +44,15 @@ export default async function FinancePage(props: PageProps<"/finance">) {
   const params = await props.searchParams;
   const month = typeof params.month === "string" && isISOMonth(params.month) ? params.month : thisMonthISO();
   const { from, to } = monthRange(month);
-  const [txns, purchases] = await Promise.all([
+  const today = todayISO();
+  const isCurrentMonth = month === thisMonthISO();
+  const [txns, purchases, settings] = await Promise.all([
     getTransactions(supabase, from, to),
     getPurchases(supabase, from, to),
+    getSettings(supabase),
   ]);
+  // For this month the closing figure is "now" (up to today), not the end of the month.
+  const balance = await getBalanceRange(supabase, settings, from, isCurrentMonth && today < to ? today : to);
 
   const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
   const expense = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
@@ -86,6 +91,32 @@ export default async function FinancePage(props: PageProps<"/finance">) {
           </>
         }
       />
+
+      {balance ? (
+        <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard
+            label="Opening balance"
+            value={money(balance.opening)}
+            sub={`At the start of ${formatDate(balance.start)}`}
+          />
+          <StatCard
+            label={isCurrentMonth ? "Balance now" : "Closing balance"}
+            value={money(balance.closing)}
+            tone={balance.closing < 0 ? "negative" : "default"}
+            sub="After jobs, advances, income, expenses & stock"
+          />
+        </div>
+      ) : (
+        !settings.openingBalanceDate && (
+          <p className="mb-3 rounded-xl border border-dashed p-3 text-sm text-muted-foreground">
+            To see the money in hand, enter your opening balance in{" "}
+            <Link href="/settings" className="text-primary hover:underline">
+              Settings
+            </Link>
+            .
+          </p>
+        )
+      )}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Other income" value={money(income)} tone="positive" />

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { friendlyError, getAuthedClient } from "@/lib/auth";
 import { SERVICE_CODES } from "@/lib/constants";
+import { todayISO } from "@/lib/format";
 import type { ActionResult } from "@/lib/types";
 
 const price = z.coerce.number().min(0, "Prices cannot be negative").max(10_000_000).finite();
@@ -15,6 +16,8 @@ function revalidate() {
   revalidatePath("/jobs", "layout");
   revalidatePath("/purchases/new");
   revalidatePath("/products/new");
+  revalidatePath("/finance");
+  revalidatePath("/");
 }
 
 export async function saveServicePrices(input: z.input<typeof pricesSchema>): Promise<ActionResult> {
@@ -47,6 +50,27 @@ export async function savePurchaseDiscount(input: string | number): Promise<Acti
   const { error } = await supabase
     .from("settings")
     .upsert({ id: true, purchase_discount_pct: parsed.data })
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: friendlyError(error.message) };
+  revalidate();
+  return { ok: true };
+}
+
+const openingBalanceSchema = z.object({
+  amount: z.coerce.number().min(-100_000_000).max(100_000_000, "Amount is too large").finite(),
+  date: z.iso.date("Pick a valid date").refine((d) => d <= todayISO(), "The date cannot be in the future"),
+});
+
+export async function saveOpeningBalance(input: z.input<typeof openingBalanceSchema>): Promise<ActionResult> {
+  const supabase = await getAuthedClient();
+  if (!supabase) return { ok: false, error: "Please sign in again" };
+  const parsed = openingBalanceSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+
+  const { error } = await supabase
+    .from("settings")
+    .upsert({ id: true, opening_balance: Math.round(parsed.data.amount * 100) / 100, opening_balance_date: parsed.data.date })
     .select("id")
     .single();
   if (error) return { ok: false, error: friendlyError(error.message) };

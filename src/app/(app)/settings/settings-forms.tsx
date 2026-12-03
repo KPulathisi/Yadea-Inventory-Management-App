@@ -13,6 +13,7 @@ import {
   addBikeModels,
   deleteBikeModel,
   renameBikeModel,
+  saveOpeningBalance,
   savePurchaseDiscount,
   saveServicePrices,
 } from "./actions";
@@ -114,6 +115,73 @@ export function PurchaseDiscountForm({ value }: { value: number }) {
           Pre-filled on every purchase line (MRP − discount = our cost). It can still be changed per line.
         </p>
         <Button type="submit" className="h-10" disabled={pending || pct === String(value)}>
+          {pending ? "Saving…" : "Save"}
+        </Button>
+      </form>
+    </SectionCard>
+  );
+}
+
+export function OpeningBalanceForm({
+  amount: savedAmount,
+  date: savedDate,
+  today,
+}: {
+  amount: number;
+  date: string | null;
+  today: string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [amount, setAmount] = useState(savedDate ? String(savedAmount) : "");
+  const [date, setDate] = useState(savedDate ?? `${today.slice(0, 7)}-01`);
+  const dirty = !savedDate || amount !== String(savedAmount) || date !== savedDate;
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await saveOpeningBalance({ amount: amount || "0", date });
+      if (res.ok) {
+        toast.success("Opening balance saved");
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
+  return (
+    <SectionCard title="Opening balance">
+      <form onSubmit={onSubmit} className="grid gap-3 p-4 sm:grid-cols-[12rem_12rem_1fr_auto] sm:items-end">
+        <Field label="Money in hand (Rs.)" htmlFor="obal">
+          <Input
+            id="obal"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            required
+            placeholder="0"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="h-10 text-right tabular-nums"
+          />
+        </Field>
+        <Field label="At the start of" htmlFor="obal-date">
+          <Input
+            id="obal-date"
+            type="date"
+            required
+            max={today}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="h-10"
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground sm:pb-2.5">
+          E.g. last month&apos;s closing cash, for the 1st of this month. From that day on, job payments, advances and
+          other income are added and expenses and stock purchases taken away to show the balance.
+        </p>
+        <Button type="submit" className="h-10" disabled={pending || !dirty}>
           {pending ? "Saving…" : "Save"}
         </Button>
       </form>

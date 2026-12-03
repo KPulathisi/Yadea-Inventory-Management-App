@@ -33,6 +33,10 @@ export type BikeModel = { id: string; name: string };
 
 export type ShopSettings = {
   purchaseDiscountPct: number;
+  /** Money in hand at the start of `openingBalanceDate`. */
+  openingBalance: number;
+  /** Day the opening balance applies from; null until it is set in Settings. */
+  openingBalanceDate: string | null;
   services: ServiceType[];
   bikeModels: BikeModel[];
 };
