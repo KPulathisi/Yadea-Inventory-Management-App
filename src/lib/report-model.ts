@@ -1,5 +1,5 @@
 import { categoryLabel, paymentLabel, SERVICE_CODES } from "./constants";
-import type { ReportData } from "./data";
+import type { BalanceRange, ReportData } from "./data";
 import { formatDate, formatMonth, monthRange } from "./format";
 import { isRepairJob, isWarrantyJob, jobBalance, jobProfit, serviceLabel, workSummary } from "./job-model";
 
@@ -390,6 +390,81 @@ function dailyBreakdown(d: ReportData, month: string): ReportSection {
   };
 }
 
+/** Money in and out on one day, as it moves the cash balance. */
+function dayFlow(d: ReportData, iso: string) {
+  const jobs = d.jobs
+    .filter((j) => j.completed_date === iso)
+    .reduce((n, j) => n + Math.max(0, jobBalance(j)), 0);
+  const advances = d.advances.filter((a) => a.advance_date === iso).reduce((n, a) => n + Number(a.advance), 0);
+  const txns = d.transactions.filter((t) => t.txn_date === iso);
+  const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
+  const expenses = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
+  const purchases = d.purchases.filter((p) => p.purchase_date === iso).reduce((n, p) => n + Number(p.total_cost), 0);
+  return { jobs, advances, income, expenses, purchases, in: jobs + advances + income, out: expenses + purchases };
+}
+
+const NO_BALANCE = "Enter the opening balance in Settings to see the cash balance";
+const BEFORE_BALANCE = "Before the opening balance date";
+
+/** Daily report: balance brought forward, the day's money in and out, balance carried forward. */
+function cashBalanceDay(d: ReportData, date: string, balance: BalanceRange | null, hasOpening: boolean): ReportSection {
+  const section: ReportSection = {
+    title: "Cash balance",
+    columns: [
+      { header: "Item", kind: "text" },
+      { header: "Amount", kind: "money" },
+    ],
+    rows: [],
+    emptyText: hasOpening ? BEFORE_BALANCE : NO_BALANCE,
+  };
+  if (!balance) return section;
+  const f = dayFlow(d, date);
+  section.rows = [
+    ["Opening balance (brought forward)", balance.opening],
+    ["Add: job payments", r2(f.jobs)],
+    ["Add: advances", r2(f.advances)],
+    ["Add: other income", r2(f.income)],
+    ["Less: expenses", r2(f.expenses)],
+    ["Less: stock purchases", r2(f.purchases)],
+  ];
+  section.foot = ["Closing balance (carried forward)", r2(balance.opening + f.in - f.out)];
+  return section;
+}
+
+/** Monthly report: the balance carried from day to day. */
+function cashBalanceByDay(d: ReportData, month: string, balance: BalanceRange | null, hasOpening: boolean): ReportSection {
+  const section: ReportSection = {
+    title: "Cash balance by day",
+    columns: [
+      { header: "Date", kind: "text" },
+      { header: "Opening", kind: "money" },
+      { header: "Money in", kind: "money" },
+      { header: "Money out", kind: "money" },
+      { header: "Closing", kind: "money" },
+    ],
+    rows: [],
+    emptyText: hasOpening ? BEFORE_BALANCE : NO_BALANCE,
+  };
+  if (!balance) return section;
+  const { days } = monthRange(month);
+  let running = balance.opening;
+  let totIn = 0;
+  let totOut = 0;
+  for (let day = 1; day <= days; day++) {
+    const iso = `${month}-${String(day).padStart(2, "0")}`;
+    if (iso < balance.start || iso > d.to) continue;
+    const f = dayFlow(d, iso);
+    const opening = r2(running);
+    running = r2(running + f.in - f.out);
+    totIn += f.in;
+    totOut += f.out;
+    if (f.in === 0 && f.out === 0) continue; // nothing moved: same balance as the day before
+    section.rows.push([formatDate(iso), opening, r2(f.in), r2(f.out), running]);
+  }
+  section.foot = ["Month", balance.opening, r2(totIn), r2(totOut), running];
+  return section;
+}
+
 function expenseByCategory(d: ReportData): ReportSection {
   const map = new Map<string, number>();
   d.transactions
@@ -408,7 +483,9 @@ function expenseByCategory(d: ReportData): ReportSection {
   };
 }
 
-export function buildDailyReport(d: ReportData, date: string): ReportModel {
+export type BalanceInfo = { range: BalanceRange | null; hasOpening: boolean };
+
+export function buildDailyReport(d: ReportData, date: string, balance: BalanceInfo): ReportModel {
   return {
     kind: "daily",
     title: "Daily report",
@@ -417,6 +494,7 @@ export function buildDailyReport(d: ReportData, date: string): ReportModel {
     summary: summaryRows(d),
     counts: countRows(d),
     sections: [
+      cashBalanceDay(d, date, balance.range, balance.hasOpening),
       jobsDetail(d, false),
       partsUsed(d),
       warrantySection(d, false),
@@ -429,7 +507,7 @@ export function buildDailyReport(d: ReportData, date: string): ReportModel {
   };
 }
 
-export function buildMonthlyReport(d: ReportData, month: string): ReportModel {
+export function buildMonthlyReport(d: ReportData, month: string, balance: BalanceInfo): ReportModel {
   return {
     kind: "monthly",
     title: "Monthly report",
@@ -439,6 +517,7 @@ export function buildMonthlyReport(d: ReportData, month: string): ReportModel {
     counts: countRows(d),
     sections: [
       dailyBreakdown(d, month),
+      cashBalanceByDay(d, month, balance.range, balance.hasOpening),
       jobTypes(d),
       partsUsed(d),
       warrantySection(d, true),
