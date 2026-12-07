@@ -18,6 +18,8 @@ const passwordSchema = z
   .max(72, "Password must be at most 72 characters");
 
 const credentialsSchema = z.object({ email: emailSchema, password: passwordSchema });
+const roleSchema = z.enum(["admin", "viewer"]);
+export type AdminRole = z.infer<typeof roleSchema>;
 const userIdSchema = z.uuid();
 
 /**
@@ -54,18 +56,19 @@ function failure(e: unknown): ActionResult {
   return { ok: false, error: e instanceof Error ? friendlyError(e.message) : "Something went wrong" };
 }
 
-/** Creates the login (or resets the password of an existing one) and gives it admin access. */
-export async function addAdmin(input: { email: string; password: string }): Promise<ActionResult> {
+/** Creates the login (or resets the password of an existing one) and gives it admin or view-only access. */
+export async function addAdmin(input: { email: string; password: string; role?: AdminRole }): Promise<ActionResult> {
   const ctx = await mainAdminContext();
   if (!ctx.ok) return { ok: false, error: ctx.error };
 
   const parsed = credentialsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const { email, password } = parsed.data;
+  const role = roleSchema.catch("admin").parse(input.role);
 
   try {
     if (await isAllowlisted(ctx.supabase, email)) {
-      return { ok: false, error: "This email is already an admin. Use “Set password” to change its password." };
+      return { ok: false, error: "This email already has access. Use “Set password” to change its password." };
     }
 
     const existing = await findUserByEmail(ctx.admin, email);
@@ -79,7 +82,7 @@ export async function addAdmin(input: { email: string; password: string }): Prom
       createdId = data.user.id;
     }
 
-    const { error: insertError } = await ctx.supabase.from("admins").insert({ email });
+    const { error: insertError } = await ctx.supabase.from("admins").insert({ email, role });
     if (insertError) {
       if (createdId) await ctx.admin.auth.admin.deleteUser(createdId);
       return { ok: false, error: friendlyError(insertError.message) };
@@ -87,7 +90,10 @@ export async function addAdmin(input: { email: string; password: string }): Prom
 
     return done(
       existing
-        ? { ok: true, warning: "This email already had a login. It now has admin access and the password you entered." }
+        ? {
+            ok: true,
+            warning: `This email already had a login. It now has ${role === "viewer" ? "view-only" : "admin"} access and the password you entered.`,
+          }
         : { ok: true },
     );
   } catch (e) {
@@ -152,6 +158,26 @@ export async function removeAdmin(email: string): Promise<ActionResult> {
   } catch (e) {
     return failure(e);
   }
+}
+
+/** Switches someone (not the main admin) between admin and view-only. */
+export async function setAdminRole(email: string, role: AdminRole): Promise<ActionResult> {
+  const ctx = await mainAdminContext();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+  const parsedEmail = emailSchema.safeParse(email);
+  const parsedRole = roleSchema.safeParse(role);
+  if (!parsedEmail.success || !parsedRole.success) return { ok: false, error: "Invalid request" };
+  if (parsedEmail.data === ctx.myEmail) return { ok: false, error: "You cannot change your own access" };
+
+  const { data, error } = await ctx.supabase
+    .from("admins")
+    .update({ role: parsedRole.data })
+    .eq("email", parsedEmail.data)
+    .eq("is_owner", false)
+    .select("email");
+  if (error) return { ok: false, error: friendlyError(error.message) };
+  if (!data?.length) return { ok: false, error: "Could not change this user's access" };
+  return done();
 }
 
 /** Gives admin access to an existing login that is not on the allowlist. */

@@ -11,8 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/app/ui-bits";
 import { money, nowTimeHM, todayISO } from "@/lib/format";
 import { createDeposit } from "./actions";
+import { useCanEdit } from "@/components/app/role-context";
 
 export function DepositDialog({ balance, minDate }: { balance: number | null; minDate: string | null }) {
+  const canEdit = useCanEdit();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -49,6 +51,8 @@ export function DepositDialog({ balance, minDate }: { balance: number | null; mi
       }
     });
   }
+
+  if (!canEdit) return null;
 
   return (
     <>

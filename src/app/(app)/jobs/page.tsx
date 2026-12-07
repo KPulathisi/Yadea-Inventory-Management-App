@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EditOnly } from "@/components/app/role-context";
 import Link from "next/link";
 import { ClipboardList, Plus, Search } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,9 +23,11 @@ export default async function JobsPage(props: PageProps<"/jobs">) {
   const { from, to } = monthRange(month);
 
   const newJob = (
-    <Link href="/jobs/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
-      <Plus /> New job
-    </Link>
+    <EditOnly>
+      <Link href="/jobs/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
+        <Plus /> New job
+      </Link>
+    </EditOnly>
   );
 
   const searchBox = (

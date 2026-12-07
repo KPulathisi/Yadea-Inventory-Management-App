@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/app/ui-bits";
-import { requireUser } from "@/lib/auth";
+import { requireEditor } from "@/lib/auth";
 import { getSettings } from "@/lib/data";
 import { todayISO } from "@/lib/format";
 import { BulkProductsForm } from "./bulk-products-form";
@@ -8,7 +8,7 @@ import { BulkProductsForm } from "./bulk-products-form";
 export const metadata: Metadata = { title: "Add products" };
 
 export default async function NewProductsPage() {
-  const { supabase } = await requireUser();
+  const { supabase } = await requireEditor();
   const settings = await getSettings(supabase);
   return (
     <>

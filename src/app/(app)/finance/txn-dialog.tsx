@@ -18,11 +18,13 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHODS } from "@/lib/co
 import type { Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { saveTransaction } from "./actions";
+import { useCanEdit } from "@/components/app/role-context";
 
 type Kind = "income" | "expense";
 
 /** Edits one income/expense entry. New entries are added on /finance/new, several at a time. */
 export function TxnDialog({ txn }: { txn: Transaction }) {
+  const canEdit = useCanEdit();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [type, setType] = useState<Kind>(txn.type);
@@ -64,6 +66,8 @@ export function TxnDialog({ txn }: { txn: Transaction }) {
 
   const suggestions = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const listId = `cats-${txn.id}`;
+
+  if (!canEdit) return null;
 
   return (
     <>

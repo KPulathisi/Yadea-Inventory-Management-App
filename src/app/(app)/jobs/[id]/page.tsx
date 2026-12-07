@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { PageHeader, SectionCard } from "@/components/app/ui-bits";
 import { ProductThumb } from "@/components/app/product-thumb";
+import { ReadOnlyFieldset } from "@/components/app/role-context";
 import { requireUser } from "@/lib/auth";
 import { paymentLabel } from "@/lib/constants";
 import { getJob, getProducts, getSettings } from "@/lib/data";
@@ -47,7 +48,9 @@ export default async function JobPage(props: PageProps<"/jobs/[id]">) {
             </>
           }
         />
-        <JobForm job={job} products={products} settings={settings} today={todayISO()} />
+        <ReadOnlyFieldset>
+          <JobForm job={job} products={products} settings={settings} today={todayISO()} />
+        </ReadOnlyFieldset>
       </>
     );
   }

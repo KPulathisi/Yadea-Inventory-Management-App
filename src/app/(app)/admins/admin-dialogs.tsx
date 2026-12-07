@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Eye, EyeOff, KeyRound, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import {
 import { Field } from "@/components/app/ui-bits";
 import type { ActionResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { addAdmin, grantAccess, setAdminPassword } from "./actions";
+import { addAdmin, grantAccess, setAdminPassword, setAdminRole, type AdminRole } from "./actions";
 
 function PasswordInput({
   id,
@@ -65,10 +66,14 @@ const newAdminRow = (): AdminRow => ({ key: `a${++seq}`, email: "", password: ""
 export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<AdminRow[]>(() => [newAdminRow()]);
+  const [role, setRole] = useState<AdminRole>("admin");
   const [pending, startTransition] = useTransition();
 
   function onOpenChange(next: boolean) {
-    if (next) setRows([newAdminRow()]);
+    if (next) {
+      setRows([newAdminRow()]);
+      setRole("admin");
+    }
     setOpen(next);
   }
 
@@ -91,7 +96,7 @@ export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
       const failed: AdminRow[] = [];
       let added = 0;
       for (const row of rows) {
-        const res = await addAdmin({ email: row.email, password: row.password });
+        const res = await addAdmin({ email: row.email, password: row.password, role });
         if (res.ok) {
           added++;
           if (res.warning) toast.warning(`${row.email}: ${res.warning}`);
@@ -100,12 +105,12 @@ export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
         }
       }
 
-      if (added) toast.success(added === 1 ? "Admin added" : `${added} admins added`);
+      if (added) toast.success(added === 1 ? "User added" : `${added} users added`);
       if (failed.length === 0) {
         setOpen(false);
         return;
       }
-      toast.error(failed.length === 1 ? "1 admin was not added" : `${failed.length} admins were not added`);
+      toast.error(failed.length === 1 ? "1 user was not added" : `${failed.length} users were not added`);
       setRows(failed);
     });
   }
@@ -113,26 +118,48 @@ export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
   return (
     <>
       <Button className="h-10 w-full sm:w-auto" onClick={() => onOpenChange(true)} disabled={disabled}>
-        <UserPlus /> Add admins
+        <UserPlus /> Add users
       </Button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Add admins</DialogTitle>
+            <DialogTitle>Add users</DialogTitle>
             <DialogDescription>
-              They will be able to use every part of the app. Share each email and password with them yourself; no
-              email is sent.
+              Share each email and password with them yourself; no email is sent.
             </DialogDescription>
           </DialogHeader>
 
           <form id="add-admins-form" onSubmit={onSubmit} className="grid gap-3">
+            <div role="radiogroup" aria-label="Access" className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["admin", "Admin", "Can use every part of the app"],
+                  ["viewer", "View only", "Can see everything, cannot change anything"],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={role === value}
+                  onClick={() => setRole(value)}
+                  className={cn(
+                    "rounded-lg border p-3 text-left text-sm",
+                    role === value ? "border-primary bg-primary/5 ring-3 ring-primary/20" : "hover:bg-muted/50",
+                  )}
+                >
+                  <span className="block font-medium">{label}</span>
+                  <span className="block text-xs text-muted-foreground">{hint}</span>
+                </button>
+              ))}
+            </div>
             {rows.map((r, i) => (
               <div
                 key={r.key}
                 className={cn("grid gap-3 rounded-lg border p-3", r.error && "border-destructive ring-3 ring-destructive/20")}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Admin {i + 1}</span>
+                  <span className="text-sm font-medium">User {i + 1}</span>
                   {rows.length > 1 && (
                     <Button
                       type="button"
@@ -188,7 +215,7 @@ export function AddAdminDialog({ disabled }: { disabled?: boolean }) {
               Cancel
             </Button>
             <Button type="submit" form="add-admins-form" className="h-10" disabled={pending}>
-              {pending ? "Saving…" : rows.length === 1 ? "Add admin" : `Add ${rows.length} admins`}
+              {pending ? "Saving…" : rows.length === 1 ? "Add user" : `Add ${rows.length} users`}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -284,6 +311,32 @@ export function GrantAccessButton({ userId }: { userId: string }) {
       }
     >
       <ShieldCheck /> {pending ? "Saving…" : "Give admin access"}
+    </Button>
+  );
+}
+
+/** Switches a user between admin and view-only. */
+export function RoleButton({ email, role }: { email: string; role: AdminRole }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const next: AdminRole = role === "viewer" ? "admin" : "viewer";
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-9"
+      disabled={pending}
+      onClick={() =>
+        startTransition(async () => {
+          const res = await setAdminRole(email, next);
+          if (res.ok) {
+            toast.success(next === "viewer" ? "Changed to view only" : "Changed to admin");
+            router.refresh();
+          } else toast.error(res.error);
+        })
+      }
+    >
+      {pending ? "Saving…" : next === "viewer" ? "Make view only" : "Make admin"}
     </Button>
   );
 }

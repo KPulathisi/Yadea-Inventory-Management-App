@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EditOnly } from "@/components/app/role-context";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,9 +21,11 @@ export default async function ProductsPage(props: PageProps<"/products">) {
         title="Products & stock"
         description="Spare parts and accessories. Stock goes down when parts are used on completed jobs."
         actions={
-          <Link href="/products/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
-            <Plus /> Add products
-          </Link>
+          <EditOnly>
+            <Link href="/products/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
+              <Plus /> Add products
+            </Link>
+          </EditOnly>
         }
       />
       <ProductsTable products={products} initialLowOnly={params.stock === "low"} />

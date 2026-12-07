@@ -231,8 +231,31 @@ await asUser("owner@shop.lk", async () => {
   ok((await q(`select * from admins where email = 'helper@shop.lk'`)).length === 1, "main admin can add an admin");
   await expectError(`insert into admins(email, is_owner) values ('second@shop.lk', true)`, /row-level security/, "main admin cannot create another main admin");
   ok((await q(`delete from admins where email = 'owner@shop.lk' returning email`)).length === 0, "main admin row cannot be deleted from the app");
-  ok((await q(`update admins set is_owner = true where email = 'helper@shop.lk' returning email`)).length === 0, "admins rows cannot be updated from the app");
+  await expectError(`update admins set is_owner = true where email = 'helper@shop.lk'`, /row-level security/, "main admin cannot make someone else main admin");
+  ok((await q(`update admins set role = 'viewer' where email = 'owner@shop.lk' returning email`)).length === 0, "main admin row cannot be changed from the app");
+  await q(`insert into admins(email, role) values ('viewer@shop.lk', 'viewer')`);
+  await expectError(`insert into admins(email, role) values ('bad@shop.lk', 'boss')`, /check/, "unknown role rejected");
   ok((await q(`delete from admins where email = 'mixed@shop.lk' returning email`)).length === 1, "main admin can remove an admin");
+});
+
+await asUser("viewer@shop.lk", async () => {
+  ok((await q(`select * from products`)).length === 2, "viewer can read products");
+  ok((await q(`select * from jobs`)).length > 0, "viewer can read jobs");
+  ok((await q(`select * from bank_deposits`)).length === 1, "viewer can read bank deposits");
+  ok((await q(`select * from settings`)).length === 1, "viewer can read settings");
+  ok((await q(`select public.is_admin() a`))[0].a === false, "viewer: is_admin() is false");
+  await expectError(`insert into transactions(txn_date, type, category, amount) values ('2026-12-01','expense','Rent',1)`, /row-level security/, "viewer cannot add entries");
+  ok((await q(`update service_types set price = 0 returning code`)).length === 0, "viewer cannot change service prices");
+  ok((await q(`delete from bank_deposits returning id`)).length === 0, "viewer cannot delete deposits");
+  await expectError(`select save_job('{"service_code":"free"}', '[]', true)`, /Not authorized/, "viewer cannot save jobs");
+  ok((await q(`select * from admins`)).length === 1, "viewer sees only their own admins row");
+});
+
+await asUser("owner@shop.lk", async () => {
+  ok((await q(`update admins set role = 'admin' where email = 'viewer@shop.lk' returning email`)).length === 1, "main admin can change a viewer to admin");
+});
+await asUser("viewer@shop.lk", async () => {
+  ok((await q(`select public.is_admin() a`))[0].a === true, "changed viewer becomes an admin");
 });
 
 await asUser("helper@shop.lk", async () => {

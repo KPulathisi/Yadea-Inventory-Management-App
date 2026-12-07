@@ -55,12 +55,13 @@ function NavList({
   );
 }
 
-function AccountFooter({ email }: { email: string }) {
+function AccountFooter({ email, viewOnly }: { email: string; viewOnly: boolean }) {
   return (
     <div className="mt-auto grid gap-1 border-t pt-3">
       <p className="truncate px-3 text-xs text-muted-foreground" title={email}>
         {email}
       </p>
+      {viewOnly && <p className="px-3 text-xs font-medium text-amber-700 dark:text-amber-400">View only</p>}
       <form action={logout}>
         <Button
           type="submit"
@@ -79,11 +80,14 @@ export function AppShell({
   shopName,
   email,
   isMainAdmin,
+  viewOnly = false,
   children,
 }: {
   shopName: string;
   email: string;
   isMainAdmin: boolean;
+  /** Signed in as a view-only user: shows a banner, and add/edit buttons are hidden. */
+  viewOnly?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -95,7 +99,7 @@ export function AppShell({
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r bg-card p-4 md:flex">
         <Brand name={shopName} />
         <NavList pathname={pathname} isMainAdmin={isMainAdmin} />
-        <AccountFooter email={email} />
+        <AccountFooter email={email} viewOnly={viewOnly} />
       </aside>
 
       {/* Mobile top bar */}
@@ -112,12 +116,19 @@ export function AppShell({
             <SheetTitle>Menu</SheetTitle>
           </SheetHeader>
           <NavList pathname={pathname} isMainAdmin={isMainAdmin} onNavigate={() => setOpen(false)} />
-          <AccountFooter email={email} />
+          <AccountFooter email={email} viewOnly={viewOnly} />
         </SheetContent>
       </Sheet>
 
       <main className="pb-safe min-w-0">
-        <div className="mx-auto w-full max-w-6xl p-4 md:p-8">{children}</div>
+        <div className="mx-auto w-full max-w-6xl p-4 md:p-8">
+          {viewOnly && (
+            <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              You are signed in as a view-only user. You can see everything but cannot make changes.
+            </p>
+          )}
+          {children}
+        </div>
       </main>
 
       {/* Mobile bottom tabs */}

@@ -1,13 +1,16 @@
 import { AppShell } from "@/components/app/app-shell";
-import { isMainAdmin, requireUser } from "@/lib/auth";
+import { getRole, requireUser } from "@/lib/auth";
+import { RoleProvider } from "@/components/app/role-context";
 import { SHOP_NAME } from "@/lib/constants";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { supabase, email } = await requireUser();
-  const mainAdmin = await isMainAdmin(supabase);
+  const role = await getRole(supabase, email);
   return (
-    <AppShell shopName={SHOP_NAME} email={email} isMainAdmin={mainAdmin}>
-      {children}
-    </AppShell>
+    <RoleProvider canEdit={role !== "viewer"}>
+      <AppShell shopName={SHOP_NAME} email={email} isMainAdmin={role === "owner"} viewOnly={role === "viewer"}>
+        {children}
+      </AppShell>
+    </RoleProvider>
   );
 }

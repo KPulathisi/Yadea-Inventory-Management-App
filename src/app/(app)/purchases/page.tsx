@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EditOnly } from "@/components/app/role-context";
 import Link from "next/link";
 import { Plus, Truck } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -30,9 +31,11 @@ export default async function PurchasesPage(props: PageProps<"/purchases">) {
         actions={
           <>
             <MonthFilter value={month} />
-            <Link href="/purchases/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
-              <Plus /> Stock in
-            </Link>
+            <EditOnly>
+              <Link href="/purchases/new" className={cn(buttonVariants(), "h-10 w-full sm:w-auto")}>
+                <Plus /> Stock in
+              </Link>
+            </EditOnly>
           </>
         }
       />

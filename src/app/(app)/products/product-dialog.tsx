@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { productImageUrl } from "@/lib/constants";
 import { todayISO } from "@/lib/format";
+import { useCanEdit } from "@/components/app/role-context";
 import type { Product } from "@/lib/types";
 import { removeProductImage, saveProduct, uploadProductImage } from "./actions";
 import {
@@ -39,6 +40,7 @@ export function ProductDialog({
   /** Default supplier discount from Settings, for new products. */
   defaultDiscount?: number;
 }) {
+  const canEdit = useCanEdit();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const defaults = defaultDiscount !== undefined ? { discount_pct: String(defaultDiscount) } : undefined;
@@ -110,6 +112,8 @@ export function ProductDialog({
       router.refresh();
     });
   }
+
+  if (!canEdit) return null;
 
   return (
     <>

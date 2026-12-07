@@ -8,11 +8,11 @@ import { requireMainAdmin } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createAdminClient, listAllUsers } from "@/lib/supabase/admin";
 import { deleteLogin, removeAdmin } from "./actions";
-import { AddAdminDialog, GrantAccessButton, SetPasswordDialog } from "./admin-dialogs";
+import { AddAdminDialog, GrantAccessButton, RoleButton, SetPasswordDialog } from "./admin-dialogs";
 
 export const metadata: Metadata = { title: "Admins" };
 
-type AdminRow = { email: string; is_owner: boolean; created_at: string };
+type AdminRow = { email: string; is_owner: boolean; role: "admin" | "viewer"; created_at: string };
 
 function lastSignIn(user: User | undefined) {
   if (!user) return "No login yet";
@@ -34,7 +34,7 @@ export default async function AdminsPage() {
 
   const { data, error } = await supabase
     .from("admins")
-    .select("email, is_owner, created_at")
+    .select("email, is_owner, role, created_at")
     .order("is_owner", { ascending: false })
     .order("email");
   const admins = (data ?? []) as AdminRow[];
@@ -59,8 +59,8 @@ export default async function AdminsPage() {
   return (
     <>
       <PageHeader
-        title="Admins"
-        description="Every admin can use every part of the app. Only you, the main admin, can see this page."
+        title="Admins & users"
+        description="Admins can use every part of the app. View-only users can see everything but cannot change anything. Only you, the main admin, can see this page."
         actions={<AddAdminDialog disabled={!canManage} />}
       />
 
@@ -74,7 +74,7 @@ export default async function AdminsPage() {
       {usersError && <Notice>Could not load logins from Supabase: {usersError}</Notice>}
       {error && <Notice>Could not load admins: {error.message}</Notice>}
 
-      <SectionCard title={`Admins (${admins.length})`}>
+      <SectionCard title={`Users (${admins.length})`}>
         <ul className="divide-y">
           {admins.map((a) => {
             const user = userByEmail.get(a.email);
@@ -86,7 +86,13 @@ export default async function AdminsPage() {
                     <span className="truncate font-medium" title={a.email}>
                       {a.email}
                     </span>
-                    {a.is_owner && <Badge>Main admin</Badge>}
+                    {a.is_owner ? (
+                      <Badge>Main admin</Badge>
+                    ) : a.role === "viewer" ? (
+                      <Badge variant="outline">View only</Badge>
+                    ) : (
+                      <Badge variant="secondary">Admin</Badge>
+                    )}
                     {isMe && <Badge variant="secondary">You</Badge>}
                     {canManage && !user && <Badge variant="destructive">No login</Badge>}
                   </div>
@@ -94,6 +100,7 @@ export default async function AdminsPage() {
                 </div>
                 {canManage && (
                   <div className="flex shrink-0 items-center gap-1">
+                    {!a.is_owner && !isMe && <RoleButton email={a.email} role={a.role} />}
                     <SetPasswordDialog email={a.email} hasLogin={Boolean(user)} />
                     {!a.is_owner && !isMe && (
                       <ConfirmDelete

@@ -1,15 +1,36 @@
 import type { Metadata } from "next";
+import { EditOnly } from "@/components/app/role-context";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, ExternalLink, Minus, Plus, Truck, Wallet } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ExternalLink,
+  Minus,
+  Plus,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/app/confirm-delete";
 import { MonthFilter } from "@/components/app/month-filter";
 import { EmptyState, PageHeader, StatCard } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
-import { getBalanceRange, getPurchases, getSettings, getTransactions } from "@/lib/data";
+import {
+  getBalanceRange,
+  getPurchases,
+  getSettings,
+  getTransactions,
+} from "@/lib/data";
 import { paymentLabel } from "@/lib/constants";
-import { formatDate, isISOMonth, money, monthRange, thisMonthISO, todayISO } from "@/lib/format";
+import {
+  formatDate,
+  isISOMonth,
+  money,
+  monthRange,
+  thisMonthISO,
+  todayISO,
+} from "@/lib/format";
 import type { Purchase, Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { deleteTransaction } from "./actions";
@@ -17,9 +38,11 @@ import { TxnDialog } from "./txn-dialog";
 
 export const metadata: Metadata = { title: "Income & expenses" };
 
-type Entry = { kind: "txn"; row: Transaction } | { kind: "purchase"; row: Purchase };
+type Entry =
+  { kind: "txn"; row: Transaction } | { kind: "purchase"; row: Purchase };
 
-const entryDate = (e: Entry) => (e.kind === "txn" ? e.row.txn_date : e.row.purchase_date);
+const entryDate = (e: Entry) =>
+  e.kind === "txn" ? e.row.txn_date : e.row.purchase_date;
 
 /** Shop income/expenses and stock purchases in one list, newest first. */
 function mergeEntries(txns: Transaction[], purchases: Purchase[]): Entry[] {
@@ -28,21 +51,33 @@ function mergeEntries(txns: Transaction[], purchases: Purchase[]): Entry[] {
     ...purchases.map((row) => ({ kind: "purchase", row }) as const),
   ];
   return entries.sort(
-    (a, b) => entryDate(b).localeCompare(entryDate(a)) || b.row.created_at.localeCompare(a.row.created_at),
+    (a, b) =>
+      entryDate(b).localeCompare(entryDate(a)) ||
+      b.row.created_at.localeCompare(a.row.created_at),
   );
 }
 
 function purchaseSummary(p: Purchase) {
-  const who = [p.supplier, p.invoice_no && `Inv ${p.invoice_no}`].filter(Boolean).join(" · ");
+  const who = [p.supplier, p.invoice_no && `Inv ${p.invoice_no}`]
+    .filter(Boolean)
+    .join(" · ");
   if (who) return who;
-  const names = p.purchase_items.map((i) => i.products?.name ?? "Deleted product");
-  return names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "");
+  const names = p.purchase_items.map(
+    (i) => i.products?.name ?? "Deleted product",
+  );
+  return (
+    names.slice(0, 2).join(", ") +
+    (names.length > 2 ? ` +${names.length - 2} more` : "")
+  );
 }
 
 export default async function FinancePage(props: PageProps<"/finance">) {
   const { supabase } = await requireUser();
   const params = await props.searchParams;
-  const month = typeof params.month === "string" && isISOMonth(params.month) ? params.month : thisMonthISO();
+  const month =
+    typeof params.month === "string" && isISOMonth(params.month)
+      ? params.month
+      : thisMonthISO();
   const { from, to } = monthRange(month);
   const today = todayISO();
   const isCurrentMonth = month === thisMonthISO();
@@ -52,10 +87,19 @@ export default async function FinancePage(props: PageProps<"/finance">) {
     getSettings(supabase),
   ]);
   // For this month the closing figure is "now" (up to today), not the end of the month.
-  const balance = await getBalanceRange(supabase, settings, from, isCurrentMonth && today < to ? today : to);
+  const balance = await getBalanceRange(
+    supabase,
+    settings,
+    from,
+    isCurrentMonth && today < to ? today : to,
+  );
 
-  const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
-  const expense = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
+  const income = txns
+    .filter((t) => t.type === "income")
+    .reduce((n, t) => n + Number(t.amount), 0);
+  const expense = txns
+    .filter((t) => t.type === "expense")
+    .reduce((n, t) => n + Number(t.amount), 0);
   const stockBought = purchases.reduce((n, p) => n + Number(p.total_cost), 0);
   const moneyOut = expense + stockBought;
   const entries = mergeEntries(txns, purchases);
@@ -77,17 +121,25 @@ export default async function FinancePage(props: PageProps<"/finance">) {
         actions={
           <>
             <MonthFilter value={month} />
-            <div className="flex w-full gap-2 sm:w-auto">
-              <Link href="/finance/new?type=expense" className={cn(buttonVariants(), "h-10 flex-1 sm:flex-none")}>
-                <Minus /> Add expenses
-              </Link>
-              <Link
-                href="/finance/new?type=income"
-                className={cn(buttonVariants({ variant: "outline" }), "h-10 flex-1 sm:flex-none")}
-              >
-                <Plus /> Add income
-              </Link>
-            </div>
+            <EditOnly>
+              <div className="flex w-full gap-2 sm:w-auto">
+                <Link
+                  href="/finance/new?type=expense"
+                  className={cn(buttonVariants(), "h-10 flex-1 sm:flex-none")}
+                >
+                  <Minus /> Add expenses
+                </Link>
+                <Link
+                  href="/finance/new?type=income"
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "h-10 flex-1 sm:flex-none",
+                  )}
+                >
+                  <Plus /> Add income
+                </Link>
+              </div>
+            </EditOnly>
           </>
         }
       />
@@ -121,8 +173,17 @@ export default async function FinancePage(props: PageProps<"/finance">) {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Other income" value={money(income)} tone="positive" />
         <StatCard label="Expenses" value={money(expense)} tone="negative" />
-        <StatCard label="Stock purchases" value={money(stockBought)} tone="negative" sub={`${purchases.length} purchase(s)`} />
-        <StatCard label="Money out" value={money(moneyOut)} sub="Expenses + stock" />
+        <StatCard
+          label="Stock purchases"
+          value={money(stockBought)}
+          tone="negative"
+          sub={`${purchases.length} purchase(s)`}
+        />
+        <StatCard
+          label="Money out"
+          value={money(moneyOut)}
+          sub="Expenses + stock"
+        />
       </div>
 
       {moneyOut > 0 && (
@@ -135,14 +196,19 @@ export default async function FinancePage(props: PageProps<"/finance">) {
                 <span className="h-2 overflow-hidden rounded-full bg-muted">
                   <span
                     className="block h-full rounded-full bg-amber-500"
-                    style={{ width: `${Math.max(2, (stockBought / moneyOut) * 100)}%` }}
+                    style={{
+                      width: `${Math.max(2, (stockBought / moneyOut) * 100)}%`,
+                    }}
                   />
                 </span>
                 <span className="tabular-nums">{money(stockBought)}</span>
               </li>
             )}
             {byCategory.map(([cat, amt]) => (
-              <li key={cat} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm sm:grid-cols-[12rem_1fr_auto]">
+              <li
+                key={cat}
+                className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm sm:grid-cols-[12rem_1fr_auto]"
+              >
                 <span className="truncate">{cat}</span>
                 <span className="h-2 overflow-hidden rounded-full bg-muted">
                   <span
@@ -170,17 +236,24 @@ export default async function FinancePage(props: PageProps<"/finance">) {
                     <Truck className="size-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">Stock purchase</p>
+                    <p className="truncate text-sm font-medium">
+                      Stock purchase
+                    </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {formatDate(p.purchase_date)} · {purchaseSummary(p)}
                     </p>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold text-rose-600 tabular-nums">−{money(p.total_cost)}</span>
+                  <span className="shrink-0 text-sm font-semibold text-rose-600 tabular-nums">
+                    −{money(p.total_cost)}
+                  </span>
                   <Link
                     href={`/purchases?month=${month}`}
                     aria-label="View in Purchases"
                     title="View in Purchases"
-                    className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "shrink-0 text-muted-foreground")}
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon" }),
+                      "shrink-0 text-muted-foreground",
+                    )}
                   >
                     <ExternalLink className="size-4" />
                   </Link>
@@ -193,15 +266,24 @@ export default async function FinancePage(props: PageProps<"/finance">) {
                 <span
                   className={cn(
                     "flex size-9 shrink-0 items-center justify-center rounded-full",
-                    t.type === "income" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700",
+                    t.type === "income"
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-rose-100 text-rose-700",
                   )}
                 >
-                  {t.type === "income" ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
+                  {t.type === "income" ? (
+                    <ArrowDownLeft className="size-4" />
+                  ) : (
+                    <ArrowUpRight className="size-4" />
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2">
                     <p className="truncate text-sm font-medium">{t.category}</p>
-                    <Badge variant="secondary" className="hidden sm:inline-flex">
+                    <Badge
+                      variant="secondary"
+                      className="hidden sm:inline-flex"
+                    >
                       {paymentLabel(t.payment_method)}
                     </Badge>
                   </div>

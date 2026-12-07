@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/app/ui-bits";
-import { requireUser } from "@/lib/auth";
+import { requireEditor } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import { BulkTxnForm } from "./bulk-txn-form";
 
 export const metadata: Metadata = { title: "Add income & expenses" };
 
 export default async function NewTransactionsPage(props: PageProps<"/finance/new">) {
-  await requireUser();
+  await requireEditor();
   const params = await props.searchParams;
   const type = params.type === "income" ? "income" : "expense";
 

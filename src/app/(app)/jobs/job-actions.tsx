@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useCanEdit } from "@/components/app/role-context";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -77,6 +78,8 @@ function ConfirmButton({
 
 export function JobActions({ id, completed }: { id: string; completed: boolean }) {
   const router = useRouter();
+  const canEdit = useCanEdit();
+  if (!canEdit) return null;
   return (
     <>
       {completed && (

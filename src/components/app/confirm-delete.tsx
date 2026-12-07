@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/lib/types";
+import { useCanEdit } from "./role-context";
 
 export function ConfirmDelete({
   title,
@@ -30,6 +31,8 @@ export function ConfirmDelete({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const canEdit = useCanEdit();
+  if (!canEdit) return null;
 
   return (
     <>
