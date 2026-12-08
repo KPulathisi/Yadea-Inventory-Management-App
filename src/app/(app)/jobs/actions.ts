@@ -7,6 +7,10 @@ import { todayISO } from "@/lib/format";
 import type { ActionResult } from "@/lib/types";
 
 const payment = z.enum(["cash", "card", "bank_transfer", "cheque", "other"]);
+const paymentPart = z.object({
+  method: payment,
+  amount: z.coerce.number().positive("Each part of a split payment must be more than zero").finite(),
+});
 const money = (label: string) => z.coerce.number().min(0, `${label} cannot be negative`).finite();
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 
@@ -27,11 +31,13 @@ const jobSchema = z.object({
   discount: money("Discount").default(0),
   advance: money("Advance").default(0),
   advance_method: payment.optional(),
+  advance_split: z.array(paymentPart).max(5).optional(),
   advance_date: z.iso
     .date("Pick a valid advance date")
     .refine((d) => d <= todayISO(), "The advance date cannot be in the future")
     .optional(),
   payment_method: payment,
+  payment_split: z.array(paymentPart).max(5).optional(),
   note: optionalText(1000),
   parts: z
     .array(

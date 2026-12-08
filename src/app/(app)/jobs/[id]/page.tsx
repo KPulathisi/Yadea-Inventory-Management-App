@@ -6,7 +6,7 @@ import { PageHeader, SectionCard } from "@/components/app/ui-bits";
 import { ProductThumb } from "@/components/app/product-thumb";
 import { ReadOnlyFieldset } from "@/components/app/role-context";
 import { requireUser } from "@/lib/auth";
-import { paymentLabel } from "@/lib/constants";
+import { paymentText } from "@/lib/constants";
 import { getJob, getProducts, getSettings } from "@/lib/data";
 import { formatDate, money, todayISO } from "@/lib/format";
 import { jobBalance, jobProfit, jobState, serviceLabel } from "@/lib/job-model";
@@ -142,11 +142,11 @@ export default async function JobPage(props: PageProps<"/jobs/[id]">) {
             </div>
             {Number(job.advance) > 0 && (
               <Line
-                label={`Advance (${paymentLabel(job.advance_method ?? "cash")}${job.advance_date ? `, ${formatDate(job.advance_date)}` : ""})`}
+                label={`Advance (${paymentText(job.advance_method, job.advance_split)}${job.advance_date ? `, ${formatDate(job.advance_date)}` : ""})`}
                 value={money(job.advance)}
               />
             )}
-            {balance > 0 && <Line label={`Paid on completion (${paymentLabel(job.payment_method)})`} value={money(balance)} />}
+            {balance > 0 && <Line label={`Paid on completion (${paymentText(job.payment_method, job.payment_split)})`} value={money(balance)} />}
             <div className="mt-2 grid gap-1 border-t pt-2 text-xs text-muted-foreground">
               <Line label="Cost of parts sold" value={money(job.parts_cost)} />
               {Number(job.warranty_cost) > 0 && <Line label="Warranty parts (our cost)" value={money(job.warranty_cost)} />}

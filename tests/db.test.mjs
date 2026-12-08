@@ -156,6 +156,35 @@ await asUser("owner@shop.lk", async () => {
   const [t1] = await q(`select quantity from products where id='${tyre.id}'`);
   ok(job4b.status === "completed" && t1.quantity === 0, `job completed after stock in (tyre ${t1.quantity})`);
 
+  // Split payments: advance and balance paid with more than one method
+  await expectError(
+    `select save_job('{"repair_fee":5000,"advance":1000,"advance_split":[{"method":"cash","amount":600},{"method":"card","amount":300}]}', '[]')`,
+    /advance split adds up to 900/,
+    "advance split must add up to the advance",
+  );
+  const [{ save_job: j5 }] = await q(`select save_job(
+    '{"repair_description":"Split test","repair_fee":5000,"advance":1000,
+      "advance_split":[{"method":"cash","amount":400},{"method":"bank_transfer","amount":600}]}', '[]')`);
+  await expectError(
+    `select save_job('{"id":"${j5}","repair_description":"Split test","repair_fee":5000,"advance":1000,
+      "advance_split":[{"method":"cash","amount":400},{"method":"bank_transfer","amount":600}],
+      "payment_split":[{"method":"cash","amount":1000},{"method":"card","amount":1000}]}', '[]', true)`,
+    /payment split adds up to 2000/,
+    "payment split must add up to the balance on completion",
+  );
+  await q(`select save_job('{"id":"${j5}","repair_description":"Split test","repair_fee":5000,"advance":1000,
+      "advance_split":[{"method":"cash","amount":400},{"method":"bank_transfer","amount":600}],
+      "payment_split":[{"method":"cash","amount":1500},{"method":"card","amount":2500}]}', '[]', true)`);
+  const [job5] = await q(`select status, advance_method, advance_split, payment_method, payment_split from jobs where id='${j5}'`);
+  ok(job5.status === "completed", "job with split payments completes");
+  ok(job5.advance_method === "bank_transfer" && job5.advance_split.length === 2, `advance split saved (main ${job5.advance_method})`);
+  ok(job5.payment_method === "card" && job5.payment_split[0].method === "card" && Number(job5.payment_split[1].amount) === 1500,
+    `payment split saved, biggest part first (main ${job5.payment_method})`);
+  const [{ save_job: j6 }] = await q(`select save_job('{"repair_fee":100,"payment_split":[{"method":"cash","amount":100}]}', '[]', true)`);
+  const [job6] = await q(`select payment_method, payment_split from jobs where id='${j6}'`);
+  ok(job6.payment_split === null && job6.payment_method === "cash", "a one-method split is stored as a plain payment");
+  await q(`delete from jobs where id in ('${j5}', '${j6}')`);
+
   // Reopen returns the stock and clears costs; delete returns it too
   await q(`select reopen_job('${j1}')`);
   const [r1] = await q(`select status, completed_date, parts_cost from jobs where id='${j1}'`);

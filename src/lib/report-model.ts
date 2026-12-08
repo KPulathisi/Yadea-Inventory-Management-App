@@ -1,4 +1,4 @@
-import { categoryLabel, paymentLabel, SERVICE_CODES } from "./constants";
+import { categoryLabel, paymentLabel, paymentParts, paymentText, SERVICE_CODES } from "./constants";
 import type { BalanceRange, ReportData } from "./data";
 import { formatDate, formatMonth, monthRange } from "./format";
 import { isRepairJob, isWarrantyJob, jobBalance, jobProfit, serviceLabel, workSummary } from "./job-model";
@@ -243,7 +243,7 @@ function advancesSection(d: ReportData, withDate: boolean): ReportSection {
       a.vehicle_no ?? "",
       a.customer_name ?? "",
       a.status === "completed" ? "Completed" : "Open",
-      paymentLabel(a.advance_method ?? "cash"),
+      paymentText(a.advance_method, a.advance_split),
       Number(a.advance),
     ]),
     foot: [...(withDate ? [""] : []), "Total", "", "", "", "", d.summary.advancesReceived],
@@ -323,9 +323,11 @@ function paymentSection(d: ReportData): ReportSection {
   };
   d.jobs.forEach((j) => {
     const due = Math.max(0, jobBalance(j));
-    if (due > 0) get(j.payment_method).jobs += due;
+    if (due > 0) paymentParts(j.payment_method, j.payment_split, due).forEach((p) => (get(p.method).jobs += p.amount));
   });
-  d.advances.forEach((a) => (get(a.advance_method ?? "cash").advances += Number(a.advance)));
+  d.advances.forEach((a) =>
+    paymentParts(a.advance_method, a.advance_split, Number(a.advance)).forEach((p) => (get(p.method).advances += p.amount)),
+  );
   d.transactions.forEach((t) => (get(t.payment_method)[t.type] += Number(t.amount)));
   const rows = [...map.entries()].map(([k, v]) => [
     paymentLabel(k),

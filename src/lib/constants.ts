@@ -60,3 +60,23 @@ export function categoryLabel(value: string) {
 export function paymentLabel(value: string) {
   return PAYMENT_METHODS.find((p) => p.value === value)?.label ?? value;
 }
+
+/** One part of a payment made with more than one method. */
+export type PaymentPart = { method: PaymentMethod; amount: number };
+
+/**
+ * The parts of a payment: the split when there is one, otherwise the whole
+ * amount on the single method.
+ */
+export function paymentParts(method: string | null, split: PaymentPart[] | null | undefined, amount: number) {
+  if (split && split.length > 0) return split.map((p) => ({ method: p.method, amount: Number(p.amount) }));
+  return [{ method: (method ?? "cash") as PaymentMethod, amount }];
+}
+
+/** "Cash" or, for a split, "Cash 3,000.00 + Card 2,000.00". */
+export function paymentText(method: string | null, split: PaymentPart[] | null | undefined) {
+  if (!split || split.length < 2) return paymentLabel(method ?? "cash");
+  return split
+    .map((p) => `${paymentLabel(p.method)} ${Number(p.amount).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+    .join(" + ");
+}

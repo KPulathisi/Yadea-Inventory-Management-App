@@ -11,11 +11,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect, SectionCard } from "@/components/app/ui-bits";
 import { ProductPicker } from "@/components/app/product-picker";
 import { ProductThumb } from "@/components/app/product-thumb";
-import { PAYMENT_METHODS, type PaymentMethod, type ServiceCode } from "@/lib/constants";
+import type { ServiceCode } from "@/lib/constants";
 import { money } from "@/lib/format";
 import type { Job, Product, ShopSettings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { saveJob } from "./actions";
+import { initialPayment, PaymentInput, paymentError, paymentPayload, type PaymentState } from "./payment-input";
 
 type Line = {
   key: string;
@@ -26,46 +27,8 @@ type Line = {
   is_warranty: boolean;
 };
 
-const PAYMENT_SHORT: Record<PaymentMethod, string> = {
-  cash: "Cash",
-  card: "Card",
-  bank_transfer: "Bank",
-  cheque: "Cheque",
-  other: "Other",
-};
-
 const r2 = (n: number) => Math.round(n * 100) / 100;
 let seq = 0;
-
-function PaymentChips({
-  value,
-  onChange,
-  label,
-}: {
-  value: PaymentMethod;
-  onChange: (v: PaymentMethod) => void;
-  label: string;
-}) {
-  return (
-    <div className="grid grid-cols-5 gap-1.5" role="group" aria-label={label}>
-      {PAYMENT_METHODS.map((p) => (
-        <button
-          key={p.value}
-          type="button"
-          aria-pressed={value === p.value}
-          title={p.label}
-          onClick={() => onChange(p.value)}
-          className={cn(
-            "h-10 rounded-lg border text-xs font-medium transition-colors sm:text-sm",
-            value === p.value ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
-          )}
-        >
-          {PAYMENT_SHORT[p.value]}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function JobForm({
   job,
@@ -118,9 +81,13 @@ export function JobForm({
   // Money
   const [discountInput, setDiscountInput] = useState(job && Number(job.discount) > 0 ? String(job.discount) : "");
   const [advanceInput, setAdvanceInput] = useState(job && Number(job.advance) > 0 ? String(job.advance) : "");
-  const [advanceMethod, setAdvanceMethod] = useState<PaymentMethod>(job?.advance_method ?? "cash");
+  const [advancePay, setAdvancePay] = useState<PaymentState>(() =>
+    initialPayment(job?.advance_method ?? null, job?.advance_split ?? null),
+  );
   const [advanceDate, setAdvanceDate] = useState(job?.advance_date ?? today);
-  const [payment, setPayment] = useState<PaymentMethod>(job?.payment_method ?? "cash");
+  const [balancePay, setBalancePay] = useState<PaymentState>(() =>
+    initialPayment(job?.payment_method ?? null, job?.payment_split ?? null),
+  );
   const [completedDate, setCompletedDate] = useState(today);
   const [note, setNote] = useState(job?.note ?? "");
 
@@ -184,6 +151,8 @@ export function JobForm({
         : advance > 0 && advanceDate > today
           ? "The advance date cannot be in the future"
           : null,
+    advancePay: advance > 0 ? paymentError(advancePay, "advance", advance) : null,
+    balancePay: paymentError(balancePay, "payment"),
     price: lines.some((l) => !l.is_warranty && (l.unit_price.trim() === "" || Number(l.unit_price) < 0))
       ? "Check the part prices"
       : null,
@@ -198,6 +167,12 @@ export function JobForm({
       return toast.error("Some parts are out of stock. Save the job as open and complete it when they arrive.");
     }
     if (complete && advance > total) return toast.error("The advance is more than the bill");
+    if (complete && balance > 0) {
+      const err = paymentError(balancePay, "payment", balance);
+      if (err) return toast.error(err);
+    }
+    const adv = paymentPayload(advancePay);
+    const bal = paymentPayload(balancePay);
 
     startTransition(async () => {
       setBusy(complete ? "complete" : "save");
@@ -216,9 +191,11 @@ export function JobForm({
           repair_fee: repair,
           discount,
           advance,
-          advance_method: advanceMethod,
+          advance_method: adv.method,
+          advance_split: advance > 0 ? adv.split : undefined,
           advance_date: advance > 0 ? advanceDate : undefined,
-          payment_method: payment,
+          payment_method: bal.method,
+          payment_split: balance > 0 ? bal.split : undefined,
           note,
           parts: lines.map((l) => ({
             product_id: l.product.id,
@@ -417,7 +394,7 @@ export function JobForm({
         {/* Advance & note */}
         <SectionCard title="Advance & note">
           <div className="grid gap-3 p-4">
-            <div className="grid gap-3 sm:grid-cols-[12rem_1fr] sm:items-end">
+            <div className="grid gap-3 sm:grid-cols-[12rem_1fr] sm:items-start">
               <Field label="Advance taken (Rs.)" htmlFor="advance">
                 <Input
                   id="advance"
@@ -432,7 +409,11 @@ export function JobForm({
                   className="h-10 text-right tabular-nums"
                 />
               </Field>
-              {advance > 0 && <PaymentChips value={advanceMethod} onChange={setAdvanceMethod} label="Advance paid by" />}
+              {advance > 0 && (
+                <div className="sm:pt-6">
+                  <PaymentInput value={advancePay} onChange={setAdvancePay} amount={advance} label="Advance paid by" />
+                </div>
+              )}
             </div>
             {advance > 0 && (
               <Field label="Advance taken on" htmlFor="adate" className="sm:max-w-[12rem]">
@@ -503,7 +484,7 @@ export function JobForm({
           {balance > 0 && (
             <div className="grid gap-1.5">
               <p className="text-xs text-muted-foreground">Balance paid by (on completion)</p>
-              <PaymentChips value={payment} onChange={setPayment} label="Balance paid by" />
+              <PaymentInput value={balancePay} onChange={setBalancePay} amount={balance} label="Balance paid by" />
             </div>
           )}
 

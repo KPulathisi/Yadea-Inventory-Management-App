@@ -113,7 +113,15 @@ export async function searchJobs(supabase: SupabaseClient, query: string) {
 
 export type Advance = Pick<
   Job,
-  "id" | "job_no" | "advance" | "advance_method" | "advance_date" | "customer_name" | "vehicle_no" | "status"
+  | "id"
+  | "job_no"
+  | "advance"
+  | "advance_method"
+  | "advance_split"
+  | "advance_date"
+  | "customer_name"
+  | "vehicle_no"
+  | "status"
 >;
 
 /** Advances taken between two dates (on any job, open or completed). */
@@ -121,7 +129,7 @@ export function getAdvances(supabase: SupabaseClient, from: string, to: string) 
   return fetchAll<Advance>((a, b) =>
     supabase
       .from("jobs")
-      .select("id, job_no, advance, advance_method, advance_date, customer_name, vehicle_no, status")
+      .select("id, job_no, advance, advance_method, advance_split, advance_date, customer_name, vehicle_no, status")
       .gt("advance", 0)
       .gte("advance_date", from)
       .lte("advance_date", to)

@@ -1,4 +1,4 @@
-import type { Category, PaymentMethod, ServiceCode } from "./constants";
+import type { Category, PaymentMethod, PaymentPart, ServiceCode } from "./constants";
 
 export type Product = {
   id: string;
@@ -78,8 +78,12 @@ export type Job = {
   total: number;
   advance: number;
   advance_method: PaymentMethod | null;
+  /** Set when the advance was paid with more than one method. */
+  advance_split: PaymentPart[] | null;
   advance_date: string | null;
   payment_method: PaymentMethod;
+  /** Set when the balance was paid with more than one method. */
+  payment_split: PaymentPart[] | null;
   note: string | null;
   created_at: string;
   job_parts: JobPart[];
