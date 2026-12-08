@@ -73,7 +73,14 @@ export function paymentParts(method: string | null, split: PaymentPart[] | null 
   return [{ method: (method ?? "cash") as PaymentMethod, amount }];
 }
 
-/** "Cash" or, for a split, "Cash 3,000.00 + Card 2,000.00". */
+/** How much of a payment was cash (all of it, part of a split, or none). */
+export function cashAmount(method: string | null, split: PaymentPart[] | null | undefined, amount: number) {
+  return paymentParts(method, split, amount)
+    .filter((p) => p.method === "cash")
+    .reduce((n, p) => n + p.amount, 0);
+}
+
+/** "Cash" or, for a split,"Cash 3,000.00 + Card 2,000.00". */
 export function paymentText(method: string | null, split: PaymentPart[] | null | undefined) {
   if (!split || split.length < 2) return paymentLabel(method ?? "cash");
   return split

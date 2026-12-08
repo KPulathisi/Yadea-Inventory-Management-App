@@ -1,4 +1,4 @@
-import { categoryLabel, paymentLabel, paymentParts, paymentText, SERVICE_CODES } from "./constants";
+import { cashAmount, categoryLabel, paymentLabel, paymentParts, paymentText, SERVICE_CODES } from "./constants";
 import type { BalanceRange, ReportData } from "./data";
 import { formatDate, formatMonth, monthRange } from "./format";
 import { isRepairJob, isWarrantyJob, jobBalance, jobProfit, serviceLabel, workSummary } from "./job-model";
@@ -41,7 +41,7 @@ function summaryRows(d: ReportData): ReportModel["summary"] {
     { label: "Other income", value: s.otherIncome },
     { label: "Expenses", value: s.expenses },
     { label: "Net profit", value: s.netProfit, emphasis: true },
-    { label: "Advances received (cash in)", value: s.advancesReceived },
+    { label: "Advances received", value: s.advancesReceived },
     { label: "Stock purchases (cash out)", value: s.purchases },
   ];
 }
@@ -60,6 +60,16 @@ function countRows(d: ReportData): ReportModel["counts"] {
 
 const dateCol = (withDate: boolean) => (withDate ? [{ header: "Date", kind: "text" as const }] : []);
 
+/** How a completed job was paid: the advance and the balance, each with its method or split. */
+function jobPaymentText(j: ReportData["jobs"][number]) {
+  const adv = Number(j.advance);
+  const due = Math.max(0, jobBalance(j));
+  const parts: string[] = [];
+  if (adv > 0) parts.push(`Advance: ${paymentText(j.advance_method, j.advance_split)}`);
+  if (due > 0) parts.push(adv > 0 ? `Balance: ${paymentText(j.payment_method, j.payment_split)}` : paymentText(j.payment_method, j.payment_split));
+  return parts.length ? parts.join("; ") : "-";
+}
+
 function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
   const withDisc = d.jobs.some((j) => Number(j.discount) > 0);
   const jobs = [...d.jobs].reverse();
@@ -74,6 +84,7 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
     Number(j.parts_total),
     ...(withDisc ? [Number(j.discount)] : []),
     Number(j.total),
+    jobPaymentText(j),
     jobProfit(j),
   ]);
   const s = d.summary;
@@ -90,6 +101,7 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
       { header: "Parts", kind: "money" },
       ...(withDisc ? [{ header: "Discount", kind: "money" as const }] : []),
       { header: "Total", kind: "money" },
+      { header: "Payment", kind: "text" },
       { header: "Profit", kind: "money" },
     ],
     rows,
@@ -104,6 +116,7 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
       s.partsIncome,
       ...(withDisc ? [s.discounts] : []),
       s.revenue,
+      "",
       s.grossProfit,
     ],
     emptyText: "No jobs completed",
@@ -392,15 +405,27 @@ function dailyBreakdown(d: ReportData, month: string): ReportSection {
   };
 }
 
-/** Money in and out on one day, as it moves the cash balance. */
+const isCash = (method: string | null) => (method ?? "cash") === "cash";
+
+/**
+ * Cash in and out on one day, as it moves the cash balance. Only the cash part of each
+ * payment counts; card, bank transfer, cheque and other payments (and those parts of a
+ * split payment) are shown in the "By payment method" table instead.
+ */
 function dayFlow(d: ReportData, iso: string) {
-  const jobs = d.jobs
-    .filter((j) => j.completed_date === iso)
-    .reduce((n, j) => n + Math.max(0, jobBalance(j)), 0);
-  const advances = d.advances.filter((a) => a.advance_date === iso).reduce((n, a) => n + Number(a.advance), 0);
-  const txns = d.transactions.filter((t) => t.txn_date === iso);
-  const income = txns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
-  const expenses = txns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
+  let jobs = 0;
+  for (const j of d.jobs.filter((x) => x.completed_date === iso)) {
+    const due = Math.max(0, jobBalance(j));
+    if (due <= 0) continue;
+    jobs += cashAmount(j.payment_method, j.payment_split, due);
+  }
+  let advances = 0;
+  for (const a of d.advances.filter((x) => x.advance_date === iso)) {
+    advances += cashAmount(a.advance_method, a.advance_split, Number(a.advance));
+  }
+  const cashTxns = d.transactions.filter((t) => t.txn_date === iso && isCash(t.payment_method));
+  const income = cashTxns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
+  const expenses = cashTxns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
   const purchases = d.purchases.filter((p) => p.purchase_date === iso).reduce((n, p) => n + Number(p.total_cost), 0);
   const deposits = d.deposits.filter((x) => x.deposit_date === iso).reduce((n, x) => n + Number(x.amount), 0);
   return {
@@ -433,10 +458,10 @@ function cashBalanceDay(d: ReportData, date: string, balance: BalanceRange | nul
   const f = dayFlow(d, date);
   section.rows = [
     ["Opening balance (brought forward)", balance.opening],
-    ["Add: job payments", r2(f.jobs)],
-    ["Add: advances", r2(f.advances)],
-    ["Add: other income", r2(f.income)],
-    ["Less: expenses", r2(f.expenses)],
+    ["Add: job payments (cash)", r2(f.jobs)],
+    ["Add: advances (cash)", r2(f.advances)],
+    ["Add: other income (cash)", r2(f.income)],
+    ["Less: expenses (cash)", r2(f.expenses)],
     ["Less: stock purchases", r2(f.purchases)],
     ["Less: bank deposits", r2(f.deposits)],
   ];
@@ -451,8 +476,8 @@ function cashBalanceByDay(d: ReportData, month: string, balance: BalanceRange | 
     columns: [
       { header: "Date", kind: "text" },
       { header: "Opening", kind: "money" },
-      { header: "Money in", kind: "money" },
-      { header: "Money out", kind: "money" },
+      { header: "Cash in", kind: "money" },
+      { header: "Cash out", kind: "money" },
       { header: "Closing", kind: "money" },
     ],
     rows: [],

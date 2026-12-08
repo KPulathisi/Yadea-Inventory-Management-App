@@ -123,7 +123,7 @@ export default async function DashboardPage() {
             label="Money in hand"
             value={money(balance.closing)}
             tone={balance.closing < 0 ? "negative" : "default"}
-            sub={`Opening ${money(settings.openingBalance)} on ${formatDate(settings.openingBalanceDate!)} + everything since`}
+            sub={`Opening ${money(settings.openingBalance)} on ${formatDate(settings.openingBalanceDate!)} + cash since`}
           />
         </div>
       )}

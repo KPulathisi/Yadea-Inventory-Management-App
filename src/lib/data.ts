@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DEFAULT_DISCOUNT_PCT } from "./constants";
+import { cashAmount, DEFAULT_DISCOUNT_PCT, type PaymentPart } from "./constants";
 import { isRepairJob, isWarrantyJob } from "./job-model";
 import type { BankDeposit, BikeModel, Job, Product, Purchase, ServiceType, ShopSettings, Transaction } from "./types";
 
@@ -276,28 +276,45 @@ export async function getReportData(
 }
 
 /**
- * Net money that came in between two dates (inclusive): job balances paid on completion,
- * advances when taken and other income, minus expenses, stock purchases and bank deposits.
- * All payment methods are counted, because purchases are not recorded with one.
+ * Net cash that came in between two dates (inclusive): the cash part of job balances paid
+ * on completion, of advances when taken and of other income, minus cash expenses, stock
+ * purchases and bank deposits. Card, bank transfer, cheque and other payments (including
+ * those parts of a split payment) do not go into the cash in hand. Purchases are not
+ * recorded with a method, so they are counted as cash.
  */
 export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to: string): Promise<number> {
   if (from > to) return 0;
+  type JobPay = { total: number; advance: number; payment_method: string | null; payment_split: PaymentPart[] | null };
+  type AdvPay = { advance: number; advance_method: string | null; advance_split: PaymentPart[] | null };
   const [jobs, advances, txns, purchases, deposits] = await Promise.all([
-    fetchAll<{ total: number; advance: number }>((a, b) =>
+    fetchAll<JobPay>((a, b) =>
       supabase
         .from("jobs")
-        .select("total, advance")
+        .select("total, advance, payment_method, payment_split")
         .eq("status", "completed")
         .gte("completed_date", from)
         .lte("completed_date", to)
         .order("id")
         .range(a, b),
     ),
-    fetchAll<{ advance: number }>((a, b) =>
-      supabase.from("jobs").select("advance").gt("advance", 0).gte("advance_date", from).lte("advance_date", to).order("id").range(a, b),
+    fetchAll<AdvPay>((a, b) =>
+      supabase
+        .from("jobs")
+        .select("advance, advance_method, advance_split")
+        .gt("advance", 0)
+        .gte("advance_date", from)
+        .lte("advance_date", to)
+        .order("id")
+        .range(a, b),
     ),
-    fetchAll<{ type: "income" | "expense"; amount: number }>((a, b) =>
-      supabase.from("transactions").select("type, amount").gte("txn_date", from).lte("txn_date", to).order("id").range(a, b),
+    fetchAll<{ type: "income" | "expense"; amount: number; payment_method: string | null }>((a, b) =>
+      supabase
+        .from("transactions")
+        .select("type, amount, payment_method")
+        .gte("txn_date", from)
+        .lte("txn_date", to)
+        .order("id")
+        .range(a, b),
     ),
     fetchAll<{ total_cost: number }>((a, b) =>
       supabase.from("purchases").select("total_cost").gte("purchase_date", from).lte("purchase_date", to).order("id").range(a, b),
@@ -306,12 +323,16 @@ export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to
       supabase.from("bank_deposits").select("amount").gte("deposit_date", from).lte("deposit_date", to).order("id").range(a, b),
     ),
   ]);
+  const cashTxns = txns.filter((t) => (t.payment_method ?? "cash") === "cash");
   const moneyIn =
-    sum(jobs, (j) => Math.max(0, Number(j.total) - Number(j.advance))) +
-    sum(advances, (a) => a.advance) +
-    sum(txns.filter((t) => t.type === "income"), (t) => t.amount);
+    sum(jobs, (j) => {
+      const due = Math.max(0, Number(j.total) - Number(j.advance));
+      return due > 0 ? cashAmount(j.payment_method, j.payment_split, due) : 0;
+    }) +
+    sum(advances, (a) => cashAmount(a.advance_method, a.advance_split, Number(a.advance))) +
+    sum(cashTxns.filter((t) => t.type === "income"), (t) => t.amount);
   const moneyOut =
-    sum(txns.filter((t) => t.type === "expense"), (t) => t.amount) +
+    sum(cashTxns.filter((t) => t.type === "expense"), (t) => t.amount) +
     sum(purchases, (p) => p.total_cost) +
     sum(deposits, (d) => d.amount);
   return r2(moneyIn - moneyOut);
