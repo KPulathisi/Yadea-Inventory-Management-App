@@ -122,8 +122,12 @@ jobs:
       - name: Make ADMIN_EMAIL the main admin
         run: |
           email="${ADMIN_EMAIL//\'/\'\'}"
-          supabase db query --remote="$SUPABASE_PROJECT_ID" --yes \
-            "select public.set_main_admin('$email');"
+          sql="select public.set_main_admin('$email');"
+          if [ -n "${SUPABASE_DB_URL:-}" ]; then
+            supabase db query --remote="$SUPABASE_DB_URL" --yes "$sql"
+          else
+            supabase db query --remote="$SUPABASE_PROJECT_ID" --yes "$sql"
+          fi
 
   deploy:
     name: Deploy to Vercel (Vercel CLI)
