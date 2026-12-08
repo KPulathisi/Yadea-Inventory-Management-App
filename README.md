@@ -106,6 +106,7 @@ and add these **repository secrets**:
 | `SUPABASE_ACCESS_TOKEN` | Supabase access token |
 | `SUPABASE_PROJECT_ID` | Supabase project ref |
 | `SUPABASE_DB_PASSWORD` | Database password from step 1.1 |
+| `SUPABASE_DB_URL` | Session pooler connection string: Supabase dashboard → **Connect** → **Session pooler** (put your database password in it). Needed for migrations because GitHub runners often have no IPv6 |
 | `ADMIN_EMAIL` | The login email you created in step 1.3. This person is the **main admin** |
 | `SUPABASE_SECRET_KEY` | Supabase secret key (for the Admins page) |
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` |

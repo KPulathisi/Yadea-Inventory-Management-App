@@ -61,6 +61,10 @@ jobs:
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
       ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      # Optional: the Session pooler connection string from the Supabase dashboard
+      # (Connect > Session pooler). Used for migrations because GitHub runners
+      # often have no IPv6 and the direct database host is IPv6 only.
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -82,13 +86,17 @@ jobs:
       # connection pooler (IPv4) and connect through it in session mode.
       - name: Find the IPv4 connection pooler
         run: |
+          if [ -n "$SUPABASE_DB_URL" ]; then
+            echo "Using the SUPABASE_DB_URL secret"
+            exit 0
+          fi
           resp=$(curl -fsS --retry 3 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_ID/config/database/pooler") || resp="[]"
           pooler=$(printf '%s' "$resp" | jq -c '[ (if type == "array" then .[] else . end)
             | select((.db_host // "") | test("pooler\\.supabase\\.com$")) ]
             | (map(select(.database_type == "PRIMARY")) + .) | first // empty')
           if [ -z "$pooler" ]; then
-            echo "::warning::Could not find the connection pooler. Trying the direct connection."
+            echo "::warning::Could not find the connection pooler. Add the SUPABASE_DB_URL secret (Supabase dashboard > Connect > Session pooler). Trying the direct connection."
             exit 0
           fi
           host=$(printf '%s' "$pooler" | jq -r .db_host)
