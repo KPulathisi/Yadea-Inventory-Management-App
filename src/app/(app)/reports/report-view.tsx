@@ -94,6 +94,7 @@ export function ReportView({ model, shopName }: { model: ReportModel; shopName: 
             {sec.title}
             <span className="text-xs font-normal text-muted-foreground">{sec.rows.length} row(s)</span>
           </h3>
+          {sec.note && <p className="border-b px-4 py-2 text-xs text-muted-foreground">{sec.note}</p>}
           {sec.rows.length === 0 ? (
             <p className="px-4 py-3 text-sm text-muted-foreground">{sec.emptyText ?? "None"}</p>
           ) : (

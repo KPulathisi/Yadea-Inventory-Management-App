@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, StatCard } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
 import { getCompletedJobs, getOpenJobs, searchJobs } from "@/lib/data";
 import { formatMonth, isISOMonth, money, monthRange, thisMonthISO } from "@/lib/format";
-import { jobProfit, jobState } from "@/lib/job-model";
+import { isAdvanceOnly, jobProfit, jobState } from "@/lib/job-model";
 import { cn } from "@/lib/utils";
 import { JobList } from "./job-list";
 
@@ -20,6 +20,7 @@ export default async function JobsPage(props: PageProps<"/jobs">) {
   const params = await props.searchParams;
   const month = typeof params.month === "string" && isISOMonth(params.month) ? params.month : thisMonthISO();
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 50) : "";
+  const advanceOnlyTab = params.show === "advance";
   const { from, to } = monthRange(month);
 
   const newJob = (
@@ -64,6 +65,20 @@ export default async function JobsPage(props: PageProps<"/jobs">) {
 
   const [open, completed] = await Promise.all([getOpenJobs(supabase), getCompletedJobs(supabase, from, to)]);
   const waiting = open.filter((j) => jobState(j) === "waiting_parts").length;
+  const advanceOnly = open.filter(isAdvanceOnly);
+  const shownOpen = advanceOnlyTab ? advanceOnly : open;
+  const tabHref = (show?: string) => {
+    const sp = new URLSearchParams();
+    if (params.month && typeof params.month === "string") sp.set("month", month);
+    if (show) sp.set("show", show);
+    const qs = sp.toString();
+    return qs ? `/jobs?${qs}` : "/jobs";
+  };
+  const tabClass = (active: boolean) =>
+    cn(
+      "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors",
+      active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+    );
   const revenue = completed.reduce((n, j) => n + Number(j.total), 0);
   const profit = completed.reduce((n, j) => n + jobProfit(j), 0);
   const freeCount = completed.filter((j) => j.service_code === "free").length;
@@ -78,12 +93,22 @@ export default async function JobsPage(props: PageProps<"/jobs">) {
           Open jobs <span className="rounded-full bg-muted px-2 text-xs">{open.length}</span>
           {waiting > 0 && <span className="text-amber-700 dark:text-amber-400">· {waiting} waiting for parts</span>}
         </h2>
-        {open.length === 0 ? (
+        <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Open jobs filter">
+          <Link href={tabHref()} role="tab" aria-selected={!advanceOnlyTab} className={tabClass(!advanceOnlyTab)}>
+            All open <span className="text-xs opacity-80">{open.length}</span>
+          </Link>
+          <Link href={tabHref("advance")} role="tab" aria-selected={advanceOnlyTab} className={tabClass(advanceOnlyTab)}>
+            Advance only <span className="text-xs opacity-80">{advanceOnly.length}</span>
+          </Link>
+        </div>
+        {shownOpen.length === 0 ? (
           <p className="rounded-xl border border-dashed bg-card px-4 py-6 text-center text-sm text-muted-foreground">
-            No open jobs. Jobs saved as open (e.g. waiting for parts) show here.
+            {advanceOnlyTab
+              ? "No advance-only jobs. Jobs saved with only an advance (bill not set yet) show here."
+              : "No open jobs. Jobs saved as open (e.g. waiting for parts) show here."}
           </p>
         ) : (
-          <JobList jobs={open} />
+          <JobList jobs={shownOpen} />
         )}
       </section>
 

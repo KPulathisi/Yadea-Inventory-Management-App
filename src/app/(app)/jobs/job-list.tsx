@@ -12,6 +12,7 @@ export function JobStateBadge({ state }: { state: JobState }) {
       variant="secondary"
       className={cn(
         state === "completed" && "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+        state === "advance_only" && "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
         state === "waiting_parts" && "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
         state === "open" && "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
       )}
@@ -44,7 +45,9 @@ export function JobList({ jobs }: { jobs: Job[] }) {
                     </Badge>
                   )}
                 </div>
-                <p className="mt-0.5 truncate text-sm">{workSummary(j)}</p>
+                <p className="mt-0.5 truncate text-sm">
+                  {state === "advance_only" ? "Bill not set yet. Add the work when you know it." : workSummary(j)}
+                </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {[
                     formatDate(j.status === "completed" && j.completed_date ? j.completed_date : j.job_date),
@@ -57,8 +60,15 @@ export function JobList({ jobs }: { jobs: Job[] }) {
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="font-semibold tabular-nums">{Number(j.total) === 0 ? "Free" : money(j.total)}</p>
-                {j.status === "open" && Number(j.advance) > 0 && (
+                {state === "advance_only" ? (
+                  <>
+                    <p className="font-semibold tabular-nums">{money(j.advance)}</p>
+                    <p className="text-xs text-muted-foreground">Advance taken</p>
+                  </>
+                ) : (
+                  <p className="font-semibold tabular-nums">{Number(j.total) === 0 ? "Free" : money(j.total)}</p>
+                )}
+                {state !== "advance_only" && j.status === "open" && Number(j.advance) > 0 && (
                   <p className="text-xs text-muted-foreground tabular-nums">
                     Adv. {money(j.advance)} · due {money(due)}
                   </p>

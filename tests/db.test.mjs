@@ -196,6 +196,20 @@ await asUser("owner@shop.lk", async () => {
   ok(p5.quantity === 20, `deleting a completed job returns stock (pad ${p5.quantity})`);
 
   await expectError(`select save_job('{}', '[]')`, /Add a service, a repair or a part/, "empty job rejected");
+
+  // Advance-only job: saved open before the bill is known, then completed with the full bill
+  await expectError(`select save_job('{"advance":2000}', '[]')`, /customer name and phone/, "advance-only job needs name and phone");
+  await expectError(`select save_job('{"advance":2000,"customer_name":"Nimal","customer_phone":"0771234567"}', '[]', true)`,
+    /Add a service, a repair or a part/, "advance-only job cannot be completed without work");
+  const [{ save_job: ja }] = await q(`select save_job('{"advance":2000,"advance_date":"2026-12-01","customer_name":"Nimal","customer_phone":"0771234567"}', '[]')`);
+  const [jaOpen] = await q(`select status, total, advance, advance_date::text as advance_date from jobs where id='${ja}'`);
+  ok(jaOpen.status === "open" && Number(jaOpen.total) === 0 && Number(jaOpen.advance) === 2000 && jaOpen.advance_date === "2026-12-01",
+    "advance-only job saved as open with no bill");
+  await q(`select save_job('{"id":"${ja}","repair_fee":10000,"advance":2000,"customer_name":"Nimal","customer_phone":"0771234567"}', '[]', true)`);
+  const [jaDone] = await q(`select status, total, advance, advance_date::text as advance_date from jobs where id='${ja}'`);
+  ok(jaDone.status === "completed" && Number(jaDone.total) === 10000 && Number(jaDone.total) - Number(jaDone.advance) === 8000
+    && jaDone.advance_date === "2026-12-01", "advance-only job completed: bill 10000, advance kept with its date, 8000 to collect");
+  await q(`delete from jobs where id='${ja}'`);
   await expectError(`select save_job('{"service_code":"gold"}', '[]')`, /Unknown service/, "unknown service rejected");
   await expectError(`select save_job('{"repair_fee":100,"discount":500}', '[]')`, /cannot be more than the bill/, "discount above the bill rejected");
   await expectError(`select save_job('{"repair_fee":-1}', '[]')`, /cannot be negative/, "negative repair fee rejected");

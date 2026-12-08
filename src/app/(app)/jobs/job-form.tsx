@@ -159,9 +159,17 @@ export function JobForm({
   };
   const firstError = Object.values(errors).find(Boolean) ?? null;
   const empty = !serviceCode && !repairDescription.trim() && repair === 0 && lines.length === 0;
+  /** Saved with only an advance: the work and the bill are added later. */
+  const advanceOnly = empty && advance > 0;
+  const needContact = advanceOnly && (!customerName.trim() || !customerPhone.trim());
 
   function submit(complete: boolean) {
-    if (empty) return toast.error("Add a service, a repair or a part");
+    if (empty && (complete || advance <= 0)) {
+      return toast.error(
+        complete ? "Add a service, a repair or a part before completing" : "Add a service, a repair, a part or an advance",
+      );
+    }
+    if (needContact) return toast.error("Enter the customer name and phone number for an advance-only job");
     if (firstError) return toast.error(firstError);
     if (complete && shortages.length > 0) {
       return toast.error("Some parts are out of stock. Save the job as open and complete it when they arrive.");
@@ -215,7 +223,13 @@ export function JobForm({
         toast.success(balance > 0 ? `Job completed · collect ${money(balance)}` : "Job completed");
         router.push(`/jobs/${res.id}`);
       } else {
-        toast.success(job ? "Job updated" : "Job saved. Complete it when the work is done.");
+        toast.success(
+          advanceOnly
+            ? "Advance saved. Add the work and complete the job when you know the bill."
+            : job
+              ? "Job updated"
+              : "Job saved. Complete it when the work is done.",
+        );
         router.push("/jobs");
       }
     });
@@ -270,16 +284,27 @@ export function JobForm({
                 className="h-10"
               />
             </Field>
-            <Field label="Customer name" htmlFor="cname" className="col-span-2 sm:col-span-1">
-              <Input id="cname" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="h-10" />
+            <Field
+              label={advanceOnly ? "Customer name (needed)" : "Customer name"}
+              htmlFor="cname"
+              className="col-span-2 sm:col-span-1"
+            >
+              <Input
+                id="cname"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                aria-invalid={advanceOnly && !customerName.trim() ? true : undefined}
+                className="h-10"
+              />
             </Field>
-            <Field label="Phone" htmlFor="cphone" className="col-span-2 sm:col-span-1">
+            <Field label={advanceOnly ? "Phone (needed)" : "Phone"} htmlFor="cphone" className="col-span-2 sm:col-span-1">
               <Input
                 id="cphone"
                 type="tel"
                 inputMode="tel"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
+                aria-invalid={advanceOnly && !customerPhone.trim() ? true : undefined}
                 className="h-10"
               />
             </Field>
@@ -394,6 +419,10 @@ export function JobForm({
         {/* Advance & note */}
         <SectionCard title="Advance & note">
           <div className="grid gap-3 p-4">
+            <p className="text-xs text-muted-foreground">
+              Don&apos;t know the bill yet? You can save the job with only an advance. Enter the customer name and
+              phone. Add the work later, then complete the job to collect the rest.
+            </p>
             <div className="grid gap-3 sm:grid-cols-[12rem_1fr] sm:items-start">
               <Field label="Advance taken (Rs.)" htmlFor="advance">
                 <Input
@@ -470,7 +499,13 @@ export function JobForm({
               <dt className="text-base font-semibold">Total</dt>
               <dd className="text-2xl font-bold tabular-nums">{money(total)}</dd>
             </div>
-            {advance > 0 && (
+            {advanceOnly && (
+              <p className="rounded-lg bg-violet-50 p-2 text-xs text-violet-900 dark:bg-violet-950/40 dark:text-violet-200">
+                Advance only. The bill is not set yet. Save the job now, then add the work and complete it later. The
+                rest is worked out from the final total.
+              </p>
+            )}
+            {advance > 0 && !advanceOnly && (
               <>
                 <Row label="Advance paid" value={`−${money(advance)}`} />
                 <div className="flex items-baseline justify-between">
@@ -488,15 +523,17 @@ export function JobForm({
             </div>
           )}
 
-          <Field label="Completed on" htmlFor="cdate">
-            <Input
-              id="cdate"
-              type="date"
-              value={completedDate}
-              onChange={(e) => setCompletedDate(e.target.value)}
-              className="h-10"
-            />
-          </Field>
+          {!advanceOnly && (
+            <Field label="Completed on" htmlFor="cdate">
+              <Input
+                id="cdate"
+                type="date"
+                value={completedDate}
+                onChange={(e) => setCompletedDate(e.target.value)}
+                className="h-10"
+              />
+            </Field>
+          )}
 
           <Button
             type="button"
@@ -514,8 +551,21 @@ export function JobForm({
                   ? `Complete · collect ${money(balance)}`
                   : "Complete job"}
           </Button>
-          <Button type="button" variant="outline" className="h-11" onClick={() => submit(false)} disabled={pending || empty}>
-            <Save /> {busy === "save" ? "Saving…" : job ? "Save changes (keep open)" : "Save as open job"}
+          <Button
+            type="button"
+            variant={advanceOnly ? "default" : "outline"}
+            className="h-11"
+            onClick={() => submit(false)}
+            disabled={pending || (empty && advance <= 0)}
+          >
+            <Save />{" "}
+            {busy === "save"
+              ? "Saving…"
+              : advanceOnly
+                ? "Save advance (bill later)"
+                : job
+                  ? "Save changes (keep open)"
+                  : "Save as open job"}
           </Button>
           <p className="text-xs text-muted-foreground">
             Parts are taken out of stock when the job is completed.

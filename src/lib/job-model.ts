@@ -34,15 +34,27 @@ export function jobShortages(job: Pick<Job, "status" | "job_parts">): Shortage[]
   return [...need.values()].filter((s) => s.need > s.have);
 }
 
-export type JobState = "completed" | "waiting_parts" | "open";
+export type JobState = "completed" | "advance_only" | "waiting_parts" | "open";
 
-export function jobState(job: Pick<Job, "status" | "job_parts">): JobState {
+type WorkFields = Pick<Job, "service_code" | "repair_fee" | "repair_description" | "job_parts">;
+
+/** True when no service, repair or part has been added yet. */
+export const hasNoWork = (job: WorkFields) =>
+  !job.service_code && Number(job.repair_fee) === 0 && !job.repair_description && job.job_parts.length === 0;
+
+/** An open job saved with only an advance: the bill is not known yet. */
+export const isAdvanceOnly = (job: WorkFields & Pick<Job, "status" | "advance">) =>
+  job.status === "open" && Number(job.advance) > 0 && hasNoWork(job);
+
+export function jobState(job: WorkFields & Pick<Job, "status" | "advance">): JobState {
   if (job.status === "completed") return "completed";
+  if (isAdvanceOnly(job)) return "advance_only";
   return jobShortages(job).length > 0 ? "waiting_parts" : "open";
 }
 
 export const JOB_STATE_LABEL: Record<JobState, string> = {
   completed: "Completed",
+  advance_only: "Advance only",
   waiting_parts: "Waiting for parts",
   open: "Open",
 };

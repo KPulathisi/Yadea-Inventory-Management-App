@@ -12,6 +12,8 @@ export type ReportSection = {
   rows: Cell[][];
   foot?: Cell[];
   emptyText?: string;
+  /** A short line under the title that explains how to read the table. */
+  note?: string;
 };
 
 export type ReportModel = {
@@ -84,10 +86,14 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
     Number(j.parts_total),
     ...(withDisc ? [Number(j.discount)] : []),
     Number(j.total),
+    Number(j.advance),
+    Math.max(0, jobBalance(j)),
     jobPaymentText(j),
     jobProfit(j),
   ]);
   const s = d.summary;
+  const advTotal = r2(d.jobs.reduce((n, j) => n + Number(j.advance), 0));
+  const paidTotal = r2(d.jobs.reduce((n, j) => n + Math.max(0, jobBalance(j)), 0));
   return {
     title: "Jobs completed",
     columns: [
@@ -100,7 +106,9 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
       { header: "Repair", kind: "money" },
       { header: "Parts", kind: "money" },
       ...(withDisc ? [{ header: "Discount", kind: "money" as const }] : []),
-      { header: "Total", kind: "money" },
+      { header: "Total bill", kind: "money" },
+      { header: "Advance (paid before)", kind: "money" },
+      { header: "Paid on completion", kind: "money" },
       { header: "Payment", kind: "text" },
       { header: "Profit", kind: "money" },
     ],
@@ -116,9 +124,13 @@ function jobsDetail(d: ReportData, withDate: boolean): ReportSection {
       s.partsIncome,
       ...(withDisc ? [s.discounts] : []),
       s.revenue,
+      advTotal,
+      paidTotal,
       "",
       s.grossProfit,
     ],
+    note:
+      "Total bill is the full amount of the job. Advance was paid before, on the day it was taken. Paid on completion is the rest, paid when the job was finished. Advance + Paid on completion = Total bill.",
     emptyText: "No jobs completed",
   };
 }
@@ -255,11 +267,12 @@ function advancesSection(d: ReportData, withDate: boolean): ReportSection {
       `#${a.job_no}`,
       a.vehicle_no ?? "",
       a.customer_name ?? "",
-      a.status === "completed" ? "Completed" : "Open",
+      a.status === "completed" ? "Completed" : "Not finished yet",
       paymentText(a.advance_method, a.advance_split),
       Number(a.advance),
     ]),
     foot: [...(withDate ? [""] : []), "Total", "", "", "", "", d.summary.advancesReceived],
+    note: "Money taken before the job was finished. It is added to cash on the day it was taken. When the job is completed, only the rest of the bill is added.",
     emptyText: "No advances",
   };
 }
@@ -354,13 +367,14 @@ function paymentSection(d: ReportData): ReportSection {
     title: "By payment method",
     columns: [
       { header: "Method", kind: "text" },
-      { header: "Job payments", kind: "money" },
+      { header: "Paid on completion", kind: "money" },
       { header: "Advances", kind: "money" },
       { header: "Other income", kind: "money" },
       { header: "Expenses", kind: "money" },
       { header: "Net in", kind: "money" },
     ],
     rows,
+    note: "Money received and paid in this period, by how it was paid.",
     emptyText: "No money movements",
   };
 }
@@ -458,14 +472,16 @@ function cashBalanceDay(d: ReportData, date: string, balance: BalanceRange | nul
   const f = dayFlow(d, date);
   section.rows = [
     ["Opening balance (brought forward)", balance.opening],
-    ["Add: job payments (cash)", r2(f.jobs)],
-    ["Add: advances (cash)", r2(f.advances)],
+    ["Add: paid on completion of jobs (cash)", r2(f.jobs)],
+    ["Add: advances taken today (cash)", r2(f.advances)],
     ["Add: other income (cash)", r2(f.income)],
     ["Less: expenses (cash)", r2(f.expenses)],
     ["Less: stock purchases", r2(f.purchases)],
     ["Less: bank deposits", r2(f.deposits)],
   ];
   section.foot = ["Closing balance (carried forward)", r2(balance.opening + f.in - f.out)];
+  section.note =
+    "For a job with an advance, the advance is added on the day it was taken, and only the rest is added on the day the job is completed. So the full bill is counted once.";
   return section;
 }
 

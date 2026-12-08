@@ -47,6 +47,7 @@ export function exportCSV(model: ReportModel, shopName: string) {
   for (const sec of model.sections) {
     row([]);
     row([sec.title]);
+    if (sec.note) row([sec.note]);
     row(sec.columns.map((c) => c.header));
     if (sec.rows.length === 0) row([sec.emptyText ?? "None"]);
     sec.rows.forEach((r) =>
@@ -129,6 +130,14 @@ export async function exportPDF(model: ReportModel, shopName: string) {
     doc.setFontSize(11);
     doc.text(sec.title, margin, y);
     doc.setFont("helvetica", "normal");
+    if (sec.note) {
+      doc.setFontSize(7.5);
+      doc.setTextColor(100);
+      const lines = doc.splitTextToSize(sec.note, pageW - margin * 2) as string[];
+      doc.text(lines, margin, y + 4);
+      doc.setTextColor(0);
+      y += 3.2 * lines.length + 1;
+    }
 
     const columnStyles: Record<number, { halign: "right" }> = {};
     sec.columns.forEach((c, i) => {
