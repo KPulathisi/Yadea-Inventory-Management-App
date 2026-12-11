@@ -2,7 +2,17 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cashAmount, DEFAULT_DISCOUNT_PCT, type PaymentPart } from "./constants";
 import { isRepairJob, isWarrantyJob } from "./job-model";
-import type { BankDeposit, BikeModel, Job, Product, Purchase, ServiceType, ShopSettings, Transaction } from "./types";
+import type {
+  BankDeposit,
+  BikeModel,
+  Job,
+  Product,
+  Purchase,
+  PurchasePayment,
+  ServiceType,
+  ShopSettings,
+  Transaction,
+} from "./types";
 
 const PAGE = 1000;
 
@@ -24,7 +34,25 @@ const JOB_SELECT =
   "*, job_parts(id, product_id, quantity, unit_price, unit_cost, line_total, is_warranty, products(name, sku, category, image_path, quantity, selling_price))";
 
 const PURCHASE_SELECT =
-  "id, purchase_date, supplier, invoice_no, note, total_cost, created_at, purchase_items(id, product_id, quantity, list_price, discount_pct, unit_cost, line_total, products(name, sku, category))";
+  "id, purchase_date, status, received_date, supplier, invoice_no, note, total_cost, created_at, purchase_items(id, product_id, quantity, list_price, discount_pct, unit_cost, line_total, products(name, sku, category)), purchase_payments(id, pay_date, amount, method, split, note, created_at)";
+
+/** Payments oldest first, so a purchase reads advance first, then the rest. */
+function sortPayments(rows: Purchase[]) {
+  for (const p of rows) {
+    p.purchase_payments.sort((a, b) => a.pay_date.localeCompare(b.pay_date) || a.created_at.localeCompare(b.created_at));
+  }
+  return rows;
+}
+
+/** What has been paid to the supplier for a purchase so far. */
+export function purchasePaid(p: Pick<Purchase, "purchase_payments">) {
+  return Math.round(p.purchase_payments.reduce((n, x) => n + Number(x.amount), 0) * 100) / 100;
+}
+
+/** What is still owed to the supplier for a purchase. */
+export function purchaseBalance(p: Pick<Purchase, "purchase_payments" | "total_cost">) {
+  return Math.round((Number(p.total_cost) - purchasePaid(p)) * 100) / 100;
+}
 
 export function getProducts(supabase: SupabaseClient) {
   return fetchAll<Product>((a, b) =>
@@ -139,17 +167,55 @@ export function getAdvances(supabase: SupabaseClient, from: string, to: string) 
   );
 }
 
-export function getPurchases(supabase: SupabaseClient, from: string, to: string) {
-  return fetchAll<Purchase>((a, b) =>
+/** Purchases whose stock came in between two dates, newest first. */
+export async function getReceivedPurchases(supabase: SupabaseClient, from: string, to: string) {
+  const rows = await fetchAll<Purchase>((a, b) =>
     supabase
       .from("purchases")
       .select(PURCHASE_SELECT)
-      .gte("purchase_date", from)
-      .lte("purchase_date", to)
-      .order("purchase_date", { ascending: false })
+      .eq("status", "received")
+      .gte("received_date", from)
+      .lte("received_date", to)
+      .order("received_date", { ascending: false })
       .order("created_at", { ascending: false })
       .range(a, b)
       .overrideTypes<Purchase[], { merge: false }>(),
+  );
+  return sortPayments(rows);
+}
+
+/** Purchases still waiting for their stock (an advance may be paid), oldest first. */
+export async function getOrderedPurchases(supabase: SupabaseClient) {
+  const rows = await fetchAll<Purchase>((a, b) =>
+    supabase
+      .from("purchases")
+      .select(PURCHASE_SELECT)
+      .eq("status", "ordered")
+      .order("purchase_date")
+      .order("created_at")
+      .range(a, b)
+      .overrideTypes<Purchase[], { merge: false }>(),
+  );
+  return sortPayments(rows);
+}
+
+export type SupplierPayment = PurchasePayment & {
+  purchase_id: string;
+  purchases: Pick<Purchase, "supplier" | "invoice_no" | "status" | "purchase_date"> | null;
+};
+
+/** Money paid to suppliers between two dates (advances and the rest), newest first. */
+export function getSupplierPayments(supabase: SupabaseClient, from: string, to: string) {
+  return fetchAll<SupplierPayment>((a, b) =>
+    supabase
+      .from("purchase_payments")
+      .select("id, purchase_id, pay_date, amount, method, split, note, created_at, purchases(supplier, invoice_no, status, purchase_date)")
+      .gte("pay_date", from)
+      .lte("pay_date", to)
+      .order("pay_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range(a, b)
+      .overrideTypes<SupplierPayment[], { merge: false }>(),
   );
 }
 
@@ -201,7 +267,10 @@ export type Summary = {
   otherIncome: number;
   expenses: number;
   netProfit: number;
-  purchases: number;
+  /** Cost of the stock that came in. */
+  stockReceived: number;
+  /** Money paid to suppliers (advances and the rest), by any method. */
+  supplierPayments: number;
   advancesReceived: number;
 };
 
@@ -209,7 +278,13 @@ const sum = <T,>(rows: T[], pick: (r: T) => number) =>
   Math.round(rows.reduce((acc, r) => acc + Number(pick(r) || 0), 0) * 100) / 100;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function summarize(jobs: Job[], txns: Transaction[], purchases: Purchase[], advances: Advance[]): Summary {
+export function summarize(
+  jobs: Job[],
+  txns: Transaction[],
+  purchases: Purchase[],
+  supplierPayments: SupplierPayment[],
+  advances: Advance[],
+): Summary {
   const revenue = sum(jobs, (j) => j.total);
   const partsCost = sum(jobs, (j) => j.parts_cost);
   const warrantyCost = sum(jobs, (j) => j.warranty_cost);
@@ -235,7 +310,8 @@ export function summarize(jobs: Job[], txns: Transaction[], purchases: Purchase[
     otherIncome,
     expenses,
     netProfit: r2(grossProfit + otherIncome - expenses),
-    purchases: sum(purchases, (p) => p.total_cost),
+    stockReceived: sum(purchases, (p) => p.total_cost),
+    supplierPayments: sum(supplierPayments, (p) => p.amount),
     advancesReceived: sum(advances, (a) => a.advance),
   };
 }
@@ -245,7 +321,9 @@ export type ReportData = {
   to: string;
   jobs: Job[];
   advances: Advance[];
+  /** Purchases whose stock came in during the period. */
   purchases: Purchase[];
+  supplierPayments: SupplierPayment[];
   transactions: Transaction[];
   deposits: BankDeposit[];
   summary: Summary;
@@ -256,10 +334,11 @@ export async function getReportData(
   from: string,
   to: string,
 ): Promise<ReportData> {
-  const [jobs, advances, purchases, transactions, deposits] = await Promise.all([
+  const [jobs, advances, purchases, supplierPayments, transactions, deposits] = await Promise.all([
     getCompletedJobs(supabase, from, to),
     getAdvances(supabase, from, to),
-    getPurchases(supabase, from, to),
+    getReceivedPurchases(supabase, from, to),
+    getSupplierPayments(supabase, from, to),
     getTransactions(supabase, from, to),
     getDeposits(supabase, from, to),
   ]);
@@ -269,18 +348,18 @@ export async function getReportData(
     jobs,
     advances,
     purchases,
+    supplierPayments,
     transactions,
     deposits,
-    summary: summarize(jobs, transactions, purchases, advances),
+    summary: summarize(jobs, transactions, purchases, supplierPayments, advances),
   };
 }
 
 /**
  * Net cash that came in between two dates (inclusive): the cash part of job balances paid
- * on completion, of advances when taken and of other income, minus cash expenses, stock
- * purchases and bank deposits. Card, bank transfer, cheque and other payments (including
- * those parts of a split payment) do not go into the cash in hand. Purchases are not
- * recorded with a method, so they are counted as cash.
+ * on completion, of advances when taken and of other income, minus cash expenses, the
+ * cash part of payments to suppliers and bank deposits. Card, bank transfer, cheque and
+ * other payments (including those parts of a split payment) do not go into the cash in hand.
  */
 export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to: string): Promise<number> {
   if (from > to) return 0;
@@ -316,8 +395,14 @@ export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to
         .order("id")
         .range(a, b),
     ),
-    fetchAll<{ total_cost: number }>((a, b) =>
-      supabase.from("purchases").select("total_cost").gte("purchase_date", from).lte("purchase_date", to).order("id").range(a, b),
+    fetchAll<{ amount: number; method: string | null; split: PaymentPart[] | null }>((a, b) =>
+      supabase
+        .from("purchase_payments")
+        .select("amount, method, split")
+        .gte("pay_date", from)
+        .lte("pay_date", to)
+        .order("id")
+        .range(a, b),
     ),
     fetchAll<{ amount: number }>((a, b) =>
       supabase.from("bank_deposits").select("amount").gte("deposit_date", from).lte("deposit_date", to).order("id").range(a, b),
@@ -333,7 +418,7 @@ export async function getNetMoneyFlow(supabase: SupabaseClient, from: string, to
     sum(cashTxns.filter((t) => t.type === "income"), (t) => t.amount);
   const moneyOut =
     sum(cashTxns.filter((t) => t.type === "expense"), (t) => t.amount) +
-    sum(purchases, (p) => p.total_cost) +
+    sum(purchases, (p) => cashAmount(p.method, p.split, Number(p.amount))) +
     sum(deposits, (d) => d.amount);
   return r2(moneyIn - moneyOut);
 }

@@ -217,6 +217,60 @@ await asUser("owner@shop.lk", async () => {
   // Deleting a purchase whose stock was used is blocked
   await expectError(`select delete_purchase('${pid}')`, /already been used on jobs/, "delete purchase with used stock blocked");
 
+  // A normal purchase is received and paid in full (cash) on its date
+  const [pp] = await q(`select status, received_date::text received_date, (select sum(amount) from purchase_payments where purchase_id='${pid}') paid,
+    (select string_agg(method, ',') from purchase_payments where purchase_id='${pid}') m from purchases where id='${pid}'`);
+  ok(pp.status === "received" && pp.received_date === "2026-11-30" && Number(pp.paid) === 23400 && pp.m === "cash",
+    `normal purchase: received on its date, paid 23400 in cash (${pp.status}, ${pp.paid}, ${pp.m})`);
+
+  // Advance only: stock comes later
+  const [padBefore] = await q(`select quantity, cost_price from products where id='${pad.id}'`);
+  const [{ create_purchase: po }] = await q(`select create_purchase(
+    '{"purchase_date":"2026-12-02","supplier":"Yadea Lanka","receive":false,"paid":5000,
+      "paid_split":[{"method":"cash","amount":3000},{"method":"bank_transfer","amount":2000}]}',
+    '[{"product_id":"${pad.id}","quantity":10,"list_price":2000,"discount_pct":20}]')`);
+  const [o1] = await q(`select status, received_date, total_cost from purchases where id='${po}'`);
+  const [padOrdered] = await q(`select quantity from products where id='${pad.id}'`);
+  ok(o1.status === "ordered" && o1.received_date === null && Number(o1.total_cost) === 16000 && padOrdered.quantity === padBefore.quantity,
+    `advance-only purchase is ordered, total 16000, no stock added (pad ${padOrdered.quantity})`);
+  const [adv] = await q(`select amount, method, split from purchase_payments where purchase_id='${po}'`);
+  ok(Number(adv.amount) === 5000 && adv.method === "cash" && adv.split.length === 2, "advance saved with its split");
+
+  await expectError(`select add_purchase_payment('${po}', '{"amount":20000}')`, /more than what is still owed/, "payment above the balance rejected");
+  await expectError(`select add_purchase_payment('${po}', '{"amount":0}')`, /more than zero/, "zero payment rejected");
+  await expectError(`select create_purchase('{"receive":false,"paid":99999}', '[{"product_id":"${pad.id}","quantity":1,"list_price":100}]')`,
+    /more than the purchase total/, "advance above the total rejected");
+  await q(`select add_purchase_payment('${po}', '{"pay_date":"2026-12-05","amount":6000,"method":"cheque"}')`);
+
+  await expectError(`select receive_purchase('${po}', '2026-12-01')`, /before the purchase date/, "received date before purchase date rejected");
+  await q(`select receive_purchase('${po}', '2026-12-06')`);
+  const [o2] = await q(`select status, received_date::text received_date from purchases where id='${po}'`);
+  const [padAfter] = await q(`select quantity, cost_price from products where id='${pad.id}'`);
+  const expectCost = Math.round(((padBefore.quantity * Number(padBefore.cost_price) + 10 * 1600) / (padBefore.quantity + 10)) * 100) / 100;
+  ok(o2.status === "received" && o2.received_date === "2026-12-06" && padAfter.quantity === padBefore.quantity + 10
+    && Number(padAfter.cost_price) === expectCost,
+    `receiving adds stock and updates avg cost (pad ${padAfter.quantity} @ ${padAfter.cost_price}, expect ${expectCost})`);
+  await expectError(`select receive_purchase('${po}')`, /already received/, "stock cannot be received twice");
+
+  // The rest is paid after the stock came in
+  await q(`select add_purchase_payment('${po}', '{"pay_date":"2026-12-10","amount":5000}')`);
+  const [o3] = await q(`select sum(amount) s, count(*)::int n from purchase_payments where purchase_id='${po}'`);
+  ok(Number(o3.s) === 16000 && o3.n === 3, `paid in three parts, fully paid (${o3.s})`);
+  await expectError(`select add_purchase_payment('${po}', '{"amount":1}')`, /more than what is still owed/, "no payment once fully paid");
+  const [lastPay] = await q(`select id from purchase_payments where purchase_id='${po}' and pay_date='2026-12-10'`);
+  await q(`select delete_purchase_payment('${lastPay.id}')`);
+  ok((await q(`select * from purchase_payments where purchase_id='${po}'`)).length === 2, "a payment can be deleted");
+
+  // Deleting an ordered purchase removes it and its payments, no stock change
+  const [{ create_purchase: po2 }] = await q(`select create_purchase('{"receive":false,"paid":1000}',
+    '[{"product_id":"${pad.id}","quantity":5,"list_price":2000}]')`);
+  const [padQ] = await q(`select quantity from products where id='${pad.id}'`);
+  await q(`select delete_purchase('${po2}')`);
+  const [padQ2] = await q(`select quantity from products where id='${pad.id}'`);
+  ok(padQ.quantity === padQ2.quantity && (await q(`select * from purchase_payments where purchase_id='${po2}'`)).length === 0,
+    "deleting an ordered purchase leaves stock alone and removes its payments");
+  await q(`select delete_purchase('${po}')`);
+
   // Product with history can't be deleted
   await expectError(`delete from products where id='${tyre.id}'`, /foreign key/, "product used on jobs cannot be deleted");
 

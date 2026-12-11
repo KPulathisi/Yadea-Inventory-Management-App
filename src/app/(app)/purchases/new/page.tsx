@@ -17,7 +17,7 @@ export default async function NewPurchasePage() {
     <>
       <PageHeader
         title="Stock in (purchase)"
-        description="Adds stock and updates the average cost. Parts ordered for open jobs show up there as in stock once saved."
+        description="Adds stock and updates the average cost. Parts ordered for open jobs show up there as in stock once saved. If you only pay an advance now, choose Advance only: the stock is added when it arrives."
         actions={<ProductDialog label="New product" defaultDiscount={settings.purchaseDiscountPct} />}
       />
       <PurchaseForm products={products} today={todayISO()} defaultDiscount={settings.purchaseDiscountPct} />

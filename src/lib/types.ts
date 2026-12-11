@@ -100,15 +100,35 @@ export type PurchaseItem = {
   products: { name: string; sku: string | null; category: Category } | null;
 };
 
+/** Money paid to a supplier for a purchase. A purchase can be paid in parts. */
+export type PurchasePayment = {
+  id: string;
+  pay_date: string;
+  amount: number;
+  method: PaymentMethod;
+  /** Set when the payment was made with more than one method. */
+  split: PaymentPart[] | null;
+  note: string | null;
+  created_at: string;
+};
+
+/** "received": the stock is in. "ordered": an advance may be paid, the stock is not here yet. */
+export type PurchaseStatus = "ordered" | "received";
+
 export type Purchase = {
   id: string;
+  /** The day the purchase was made (or ordered, for an advance). */
   purchase_date: string;
+  status: PurchaseStatus;
+  /** The day the stock came in; null while ordered. */
+  received_date: string | null;
   supplier: string | null;
   invoice_no: string | null;
   note: string | null;
   total_cost: number;
   created_at: string;
   purchase_items: PurchaseItem[];
+  purchase_payments: PurchasePayment[];
 };
 
 export type Transaction = {

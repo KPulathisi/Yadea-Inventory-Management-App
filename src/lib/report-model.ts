@@ -44,7 +44,8 @@ function summaryRows(d: ReportData): ReportModel["summary"] {
     { label: "Expenses", value: s.expenses },
     { label: "Net profit", value: s.netProfit, emphasis: true },
     { label: "Advances received", value: s.advancesReceived },
-    { label: "Stock purchases (cash out)", value: s.purchases },
+    { label: "Stock received (cost)", value: s.stockReceived },
+    { label: "Paid to suppliers", value: s.supplierPayments },
   ];
 }
 
@@ -311,7 +312,7 @@ function purchaseSection(d: ReportData, withDate: boolean): ReportSection {
   for (const p of [...d.purchases].reverse()) {
     for (const i of p.purchase_items) {
       rows.push([
-        ...(withDate ? [formatDate(p.purchase_date)] : []),
+        ...(withDate ? [formatDate(p.received_date ?? p.purchase_date)] : []),
         i.products?.name ?? "Deleted product",
         p.supplier ?? "",
         i.quantity,
@@ -323,7 +324,7 @@ function purchaseSection(d: ReportData, withDate: boolean): ReportSection {
     }
   }
   return {
-    title: "Stock purchases",
+    title: "Stock received",
     columns: [
       ...dateCol(withDate),
       { header: "Item", kind: "text" },
@@ -335,16 +336,43 @@ function purchaseSection(d: ReportData, withDate: boolean): ReportSection {
       { header: "Total", kind: "money" },
     ],
     rows,
-    foot: [...(withDate ? [""] : []), "Total", "", "", "", "", "", d.summary.purchases],
-    emptyText: "No purchases",
+    foot: [...(withDate ? [""] : []), "Total", "", "", "", "", "", d.summary.stockReceived],
+    note: "Stock that came into the shop, at our cost. What was paid for it is in Paid to suppliers.",
+    emptyText: "No stock received",
+  };
+}
+
+function supplierPaymentSection(d: ReportData, withDate: boolean): ReportSection {
+  const rows = [...d.supplierPayments].reverse().map((x) => [
+    ...(withDate ? [formatDate(x.pay_date)] : []),
+    x.purchases?.supplier ?? "",
+    x.purchases?.invoice_no ?? "",
+    x.purchases?.status === "ordered" ? "Advance (stock not received yet)" : "Stock received",
+    paymentText(x.method, x.split),
+    Number(x.amount),
+  ]);
+  return {
+    title: "Paid to suppliers",
+    columns: [
+      ...dateCol(withDate),
+      { header: "Supplier", kind: "text" },
+      { header: "Invoice", kind: "text" },
+      { header: "Purchase", kind: "text" },
+      { header: "Payment", kind: "text" },
+      { header: "Amount", kind: "money" },
+    ],
+    rows,
+    foot: [...(withDate ? [""] : []), "Total", "", "", "", d.summary.supplierPayments],
+    note: "Money paid for stock, on the day it was paid. An advance can be paid before the stock comes. Only the cash part lowers the cash balance.",
+    emptyText: "No payments to suppliers",
   };
 }
 
 /** Money actually received/paid by method: job balances on completion, advances when taken. */
 function paymentSection(d: ReportData): ReportSection {
-  const map = new Map<string, { jobs: number; advances: number; income: number; expense: number }>();
+  const map = new Map<string, { jobs: number; advances: number; income: number; expense: number; suppliers: number }>();
   const get = (k: string) => {
-    if (!map.has(k)) map.set(k, { jobs: 0, advances: 0, income: 0, expense: 0 });
+    if (!map.has(k)) map.set(k, { jobs: 0, advances: 0, income: 0, expense: 0, suppliers: 0 });
     return map.get(k)!;
   };
   d.jobs.forEach((j) => {
@@ -355,13 +383,17 @@ function paymentSection(d: ReportData): ReportSection {
     paymentParts(a.advance_method, a.advance_split, Number(a.advance)).forEach((p) => (get(p.method).advances += p.amount)),
   );
   d.transactions.forEach((t) => (get(t.payment_method)[t.type] += Number(t.amount)));
+  d.supplierPayments.forEach((x) =>
+    paymentParts(x.method, x.split, Number(x.amount)).forEach((p) => (get(p.method).suppliers += p.amount)),
+  );
   const rows = [...map.entries()].map(([k, v]) => [
     paymentLabel(k),
     r2(v.jobs),
     r2(v.advances),
     r2(v.income),
     r2(v.expense),
-    r2(v.jobs + v.advances + v.income - v.expense),
+    r2(v.suppliers),
+    r2(v.jobs + v.advances + v.income - v.expense - v.suppliers),
   ]);
   return {
     title: "By payment method",
@@ -371,6 +403,7 @@ function paymentSection(d: ReportData): ReportSection {
       { header: "Advances", kind: "money" },
       { header: "Other income", kind: "money" },
       { header: "Expenses", kind: "money" },
+      { header: "Paid to suppliers", kind: "money" },
       { header: "Net in", kind: "money" },
     ],
     rows,
@@ -440,7 +473,10 @@ function dayFlow(d: ReportData, iso: string) {
   const cashTxns = d.transactions.filter((t) => t.txn_date === iso && isCash(t.payment_method));
   const income = cashTxns.filter((t) => t.type === "income").reduce((n, t) => n + Number(t.amount), 0);
   const expenses = cashTxns.filter((t) => t.type === "expense").reduce((n, t) => n + Number(t.amount), 0);
-  const purchases = d.purchases.filter((p) => p.purchase_date === iso).reduce((n, p) => n + Number(p.total_cost), 0);
+  let purchases = 0;
+  for (const x of d.supplierPayments.filter((p) => p.pay_date === iso)) {
+    purchases += cashAmount(x.method, x.split, Number(x.amount));
+  }
   const deposits = d.deposits.filter((x) => x.deposit_date === iso).reduce((n, x) => n + Number(x.amount), 0);
   return {
     jobs,
@@ -476,7 +512,7 @@ function cashBalanceDay(d: ReportData, date: string, balance: BalanceRange | nul
     ["Add: advances taken today (cash)", r2(f.advances)],
     ["Add: other income (cash)", r2(f.income)],
     ["Less: expenses (cash)", r2(f.expenses)],
-    ["Less: stock purchases", r2(f.purchases)],
+    ["Less: paid to suppliers (cash)", r2(f.purchases)],
     ["Less: bank deposits", r2(f.deposits)],
   ];
   section.foot = ["Closing balance (carried forward)", r2(balance.opening + f.in - f.out)];
@@ -575,6 +611,7 @@ export function buildDailyReport(d: ReportData, date: string, balance: BalanceIn
       txnSection(d, "income", false),
       txnSection(d, "expense", false),
       purchaseSection(d, false),
+      supplierPaymentSection(d, false),
       depositSection(d, false),
       paymentSection(d),
     ],
@@ -602,6 +639,7 @@ export function buildMonthlyReport(d: ReportData, month: string, balance: Balanc
       txnSection(d, "income", true),
       txnSection(d, "expense", true),
       purchaseSection(d, true),
+      supplierPaymentSection(d, true),
       depositSection(d, true),
     ],
   };

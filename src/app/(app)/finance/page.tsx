@@ -18,11 +18,12 @@ import { EmptyState, PageHeader, StatCard } from "@/components/app/ui-bits";
 import { requireUser } from "@/lib/auth";
 import {
   getBalanceRange,
-  getPurchases,
   getSettings,
+  getSupplierPayments,
   getTransactions,
+  type SupplierPayment,
 } from "@/lib/data";
-import { paymentLabel } from "@/lib/constants";
+import { paymentLabel, paymentText } from "@/lib/constants";
 import {
   formatDate,
   isISOMonth,
@@ -31,7 +32,7 @@ import {
   thisMonthISO,
   todayISO,
 } from "@/lib/format";
-import type { Purchase, Transaction } from "@/lib/types";
+import type { Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { deleteTransaction } from "./actions";
 import { TxnDialog } from "./txn-dialog";
@@ -39,13 +40,14 @@ import { TxnDialog } from "./txn-dialog";
 export const metadata: Metadata = { title: "Income & expenses" };
 
 type Entry =
-  { kind: "txn"; row: Transaction } | { kind: "purchase"; row: Purchase };
+  | { kind: "txn"; row: Transaction }
+  | { kind: "purchase"; row: SupplierPayment };
 
 const entryDate = (e: Entry) =>
-  e.kind === "txn" ? e.row.txn_date : e.row.purchase_date;
+  e.kind === "txn" ? e.row.txn_date : e.row.pay_date;
 
-/** Shop income/expenses and stock purchases in one list, newest first. */
-function mergeEntries(txns: Transaction[], purchases: Purchase[]): Entry[] {
+/** Shop income/expenses and payments to suppliers in one list, newest first. */
+function mergeEntries(txns: Transaction[], purchases: SupplierPayment[]): Entry[] {
   const entries: Entry[] = [
     ...txns.map((row) => ({ kind: "txn", row }) as const),
     ...purchases.map((row) => ({ kind: "purchase", row }) as const),
@@ -57,18 +59,14 @@ function mergeEntries(txns: Transaction[], purchases: Purchase[]): Entry[] {
   );
 }
 
-function purchaseSummary(p: Purchase) {
-  const who = [p.supplier, p.invoice_no && `Inv ${p.invoice_no}`]
+function purchaseSummary(p: SupplierPayment) {
+  return [
+    p.purchases?.supplier,
+    p.purchases?.invoice_no && `Inv ${p.purchases.invoice_no}`,
+    paymentText(p.method, p.split),
+  ]
     .filter(Boolean)
     .join(" · ");
-  if (who) return who;
-  const names = p.purchase_items.map(
-    (i) => i.products?.name ?? "Deleted product",
-  );
-  return (
-    names.slice(0, 2).join(", ") +
-    (names.length > 2 ? ` +${names.length - 2} more` : "")
-  );
 }
 
 export default async function FinancePage(props: PageProps<"/finance">) {
@@ -83,7 +81,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
   const isCurrentMonth = month === thisMonthISO();
   const [txns, purchases, settings] = await Promise.all([
     getTransactions(supabase, from, to),
-    getPurchases(supabase, from, to),
+    getSupplierPayments(supabase, from, to),
     getSettings(supabase),
   ]);
   // For this month the closing figure is "now" (up to today), not the end of the month.
@@ -100,7 +98,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
   const expense = txns
     .filter((t) => t.type === "expense")
     .reduce((n, t) => n + Number(t.amount), 0);
-  const stockBought = purchases.reduce((n, p) => n + Number(p.total_cost), 0);
+  const stockBought = purchases.reduce((n, p) => n + Number(p.amount), 0);
   const moneyOut = expense + stockBought;
   const entries = mergeEntries(txns, purchases);
 
@@ -117,7 +115,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
     <>
       <PageHeader
         title="Income & expenses"
-        description="Add other income and shop expenses here. Service and repair income comes from Jobs. Stock purchases are listed as money out; profit counts their cost when the parts are used on jobs (see Reports)."
+        description="Add other income and shop expenses here. Service and repair income comes from Jobs. Payments to suppliers for stock (advances too) are listed as money out; profit counts the stock cost when the parts are used on jobs (see Reports)."
         actions={
           <>
             <MonthFilter value={month} />
@@ -177,7 +175,7 @@ export default async function FinancePage(props: PageProps<"/finance">) {
           label="Stock purchases"
           value={money(stockBought)}
           tone="negative"
-          sub={`${purchases.length} purchase(s)`}
+          sub={`${purchases.length} payment(s) to suppliers`}
         />
         <StatCard
           label="Money out"
@@ -237,17 +235,19 @@ export default async function FinancePage(props: PageProps<"/finance">) {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      Stock purchase
+                      {p.purchases?.status === "ordered"
+                        ? "Stock advance (not received yet)"
+                        : "Paid for stock"}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {formatDate(p.purchase_date)} · {purchaseSummary(p)}
+                      {formatDate(p.pay_date)} · {purchaseSummary(p)}
                     </p>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-rose-600 tabular-nums">
-                    −{money(p.total_cost)}
+                    −{money(p.amount)}
                   </span>
                   <Link
-                    href={`/purchases?month=${month}`}
+                    href={p.purchases?.status === "ordered" ? "/purchases" : `/purchases?month=${month}`}
                     aria-label="View in Purchases"
                     title="View in Purchases"
                     className={cn(

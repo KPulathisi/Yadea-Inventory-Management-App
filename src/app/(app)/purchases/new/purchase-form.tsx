@@ -11,6 +11,8 @@ import { EmptyState, Field, SectionCard } from "@/components/app/ui-bits";
 import { ProductPicker } from "@/components/app/product-picker";
 import { discountedCost, money } from "@/lib/format";
 import type { Product } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { initialPayment, PaymentInput, paymentError, paymentPayload, type PaymentState } from "../../jobs/payment-input";
 import { createPurchase } from "../actions";
 
 type Line = {
@@ -41,6 +43,11 @@ export function PurchaseForm({
   const [invoiceNo, setInvoiceNo] = useState("");
   const [note, setNote] = useState("");
   const [bulkDiscount, setBulkDiscount] = useState(String(defaultDiscount));
+  /** true: stock is here now. false: only an advance is paid, stock comes later. */
+  const [receive, setReceive] = useState(true);
+  /** What is paid now. Empty means "the full cost" for stock in, "nothing" for an advance. */
+  const [paidText, setPaidText] = useState("");
+  const [pay, setPay] = useState<PaymentState>(() => initialPayment("cash", null));
 
   function addProduct(p: Product) {
     setLines((prev) => {
@@ -71,6 +78,14 @@ export function PurchaseForm({
   const lineTotal = (l: Line) => (Number(l.quantity) || 0) * unitCost(l);
   const total = lines.reduce((n, l) => n + lineTotal(l), 0);
   const mrpTotal = lines.reduce((n, l) => n + (Number(l.quantity) || 0) * (Number(l.list_price) || 0), 0);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const paid = r2(paidText === "" ? (receive ? total : 0) : Number(paidText) || 0);
+  const owed = r2(total - paid);
+
+  function setMode(next: boolean) {
+    setReceive(next);
+    setPaidText("");
+  }
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,9 +93,23 @@ export function PurchaseForm({
       toast.error("Add at least one product");
       return;
     }
+    if (paid > r2(total)) {
+      toast.error(`The amount paid (${money(paid)}) is more than the total (${money(total)})`);
+      return;
+    }
+    const payErr = paid > 0 ? paymentError(pay, "payment", paid) : null;
+    if (payErr) {
+      toast.error(payErr);
+      return;
+    }
+    const payment = paymentPayload(pay);
     startTransition(async () => {
       const res = await createPurchase({
         purchase_date: date,
+        receive,
+        paid,
+        paid_method: payment.method,
+        paid_split: payment.split,
         supplier,
         invoice_no: invoiceNo,
         note,
@@ -92,7 +121,7 @@ export function PurchaseForm({
         })),
       });
       if (res.ok) {
-        toast.success(`Stock added · ${money(total)}`);
+        toast.success(receive ? `Stock added · ${money(total)}` : `Purchase saved · advance ${money(paid)}`);
         router.push("/purchases");
       } else {
         toast.error(res.error);
@@ -215,7 +244,31 @@ export function PurchaseForm({
       <div className="grid gap-4 lg:sticky lg:top-8">
         <SectionCard title="Details">
           <div className="grid gap-3 p-4">
-            <Field label="Date" htmlFor="pdate">
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Stock">
+              {[
+                { value: true, label: "Stock received now" },
+                { value: false, label: "Advance only" },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  aria-pressed={receive === o.value}
+                  onClick={() => setMode(o.value)}
+                  className={cn(
+                    "h-10 rounded-lg border text-sm font-medium transition-colors",
+                    receive === o.value ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+                  )}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {!receive && (
+              <p className="text-xs text-muted-foreground">
+                Pay an advance now. Stock is added later, when you mark it as received on the Purchases page.
+              </p>
+            )}
+            <Field label={receive ? "Date" : "Order date"} htmlFor="pdate">
               <Input id="pdate" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
             </Field>
             <Field label="Supplier" htmlFor="supplier">
@@ -244,8 +297,36 @@ export function PurchaseForm({
               <span>Total cost</span>
               <span className="tabular-nums">{money(total)}</span>
             </div>
+
+            <div className="mt-3 grid gap-2 border-t pt-3">
+              <Field label={receive ? "Paid now (Rs.)" : "Advance paid now (Rs.)"} htmlFor="ppaid">
+                <Input
+                  id="ppaid"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  placeholder={receive ? String(r2(total)) : "0"}
+                  value={paidText}
+                  onChange={(e) => setPaidText(e.target.value)}
+                  aria-invalid={paid > r2(total) ? true : undefined}
+                  className="h-10 text-right tabular-nums"
+                />
+              </Field>
+              {paid > 0 && <PaymentInput value={pay} onChange={setPay} amount={paid} label="Paid by" />}
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Still to pay</span>
+                <span className={cn("tabular-nums", owed < 0 ? "text-rose-600" : owed > 0 && "font-medium")}>
+                  {money(owed)}
+                </span>
+              </div>
+              {owed > 0 && (
+                <p className="text-xs text-muted-foreground">You can pay the rest later, in one or more parts, on the Purchases page.</p>
+              )}
+            </div>
+
             <Button type="submit" size="lg" className="mt-3 h-11" disabled={pending || lines.length === 0}>
-              {pending ? "Saving…" : "Save stock in"}
+              {pending ? "Saving…" : receive ? "Save stock in" : "Save advance"}
             </Button>
           </div>
         </SectionCard>
